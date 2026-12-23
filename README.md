@@ -4,6 +4,8 @@
 
 **Play now: [English](https://blueriderx.github.io/monstercrane/?lang=en) | [한국어](https://blueriderx.github.io/monstercrane/?lang=ko)**
 
+![The 20 plush monsters of Monster Crane, from Toasthorn to Fizzlestar](doc/monsters.jpg)
+
 A 3D claw machine game that runs in the browser. Grab one of 20 plush monsters with the claw and drop it into the chute. Wins are never decided by random numbers, only by contact and friction between the claw and the plush.
 
 ## How to play

@@ -4,6 +4,8 @@
 
 **바로 하기: [한국어](https://blueriderx.github.io/monstercrane/?lang=ko) | [English](https://blueriderx.github.io/monstercrane/?lang=en)**
 
+![뜨끔이부터 톡별이까지, 몬스터 뽑기의 봉제 몬스터 20종](doc/monsters.jpg)
+
 브라우저에서 하는 3D 인형뽑기 게임. 봉제 몬스터 20종을 집게로 집어 구멍에 떨어뜨린다. 당첨은 난수가 아니라 집게와 인형의 접촉·마찰로만 정해진다.
 
 ## 하는 법
