@@ -1,40 +1,44 @@
-# 몬스터 뽑기
+# Monster Crane (몬스터 뽑기)
 
-브라우저에서 하는 3D 인형뽑기 게임. 봉제 몬스터 20종을 집게로 집어 구멍에 떨어뜨린다. 당첨은 난수가 아니라 집게와 인형의 접촉·마찰로만 정해진다.
+**English** | [한국어](README.ko.md)
 
-## 하는 법
-- 이동: 화면 레버, 기계의 빨간 레버, 방향키 또는 WASD
-- 내리기: 내리기 버튼, 기계의 빨간 단추, 스페이스
-- 시점: 화면 끌기, 두 손가락 또는 휠로 확대, `C`로 위에서 보기
-- 처음 움직인 뒤 30초가 지나면 집게가 저절로 내려간다.
+**[Play now](https://blueriderx.github.io/monstercrane/)** (the game itself is in Korean)
 
-기계는 꼬마·보통·왕 인형 세 가지고 점수가 다르다. 어느 기계로 열지, 플레이어가 기계를 바꿀 수 있는지는 관리 화면에서 정한다(지금은 보통 인형으로 고정). 점수와 도감은 이 브라우저에만 저장된다.
+A 3D claw machine game that runs in the browser. Grab one of 20 plush monsters with the claw and drop it into the chute. Wins are never decided by random numbers, only by contact and friction between the claw and the plush.
 
-## 실행
-설치나 빌드가 필요 없다(Node.js 22 이상). 파일을 직접 열면 동작하지 않으니 서버로 연다. 게임과 관리 화면이 한 서버에 있다.
+## How to play
+- Move: the on-screen lever, the red lever on the machine, arrow keys or WASD
+- Drop: the "내리기" button, the red button on the machine, or Space
+- Camera: drag to turn, pinch or scroll to zoom, `C` for the top view
+- The claw drops by itself 30 seconds after your first move.
+
+There are three machines (small, medium and king-size plush), each worth different points. The admin page sets which machine opens first and whether players can switch; right now it is fixed to the medium one. Scores and the collection book are stored only in your browser.
+
+## Run it locally
+No install or build step (Node.js 22 or later). Opening the file directly does not work, so start the server. It serves both the game and the admin page.
 
 ```sh
 node tools/admin/server.mjs
 ```
 
-- http://localhost:5178/ 게임(관리 화면에서 정한 버전)
-- http://localhost:5178/blender/ Blender로 만든 인형과 기계(아직 없는 모델은 코드로 만든 것으로 나온다)
-- http://127.0.0.1:5178/admin/ 관리 화면: 몬스터·기계·배경·게임 버전을 이 컴퓨터에서 바꾼다
+- http://localhost:5178/ the game, in the version chosen on the admin page
+- http://localhost:5178/blender/ the version with machines and plush made in Blender (models that are not ready yet fall back to the ones built in code)
+- http://127.0.0.1:5178/admin/ the admin page: change monsters, machines, backdrops and the game version on this computer
 
-## 테스트
+## Tests
 ```sh
-node test/sim.mjs            # 기계별 성공률과 불변 조건
-node test/sim.mjs species    # 몬스터별 성공률
+node test/sim.mjs            # success rate per machine, plus invariants
+node test/sim.mjs species    # success rate per monster
 ```
 
-코드 구조와 고칠 때 주의할 점은 [CLAUDE.md](CLAUDE.md)에 있다.
+Notes on code structure and pitfalls are in [CLAUDE.md](CLAUDE.md) (Korean).
 
-## 출처와 라이선스
-| 대상 | 라이선스 |
+## Credits and licenses
+| What | License |
 |---|---|
 | [Three.js](https://threejs.org) 0.188.0 | MIT, `lib/three/LICENSE` |
 | [Rapier](https://rapier.rs) 0.21.0 | Apache 2.0, `lib/rapier/LICENSE` |
-| [Jua](https://fonts.google.com/specimen/Jua) 글꼴 | SIL OFL 1.1, `lib/font/OFL.txt` |
-| [Kenney](https://www.kenney.nl) 효과음 | CC0 1.0, `assets/sfx/CREDITS.md` |
+| [Jua](https://fonts.google.com/specimen/Jua) font | SIL OFL 1.1, `lib/font/OFL.txt` |
+| [Kenney](https://www.kenney.nl) sound effects | CC0 1.0, `assets/sfx/CREDITS.md` |
 
-몬스터, 기계, 배경, 배경음악은 이 게임을 위해 새로 만들었다. 게임 코드에는 아직 별도 라이선스를 정하지 않았다.
+The monsters, machines, backdrops and music were made for this game. No license has been chosen for the game code yet.
