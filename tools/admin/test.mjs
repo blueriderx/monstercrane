@@ -159,6 +159,38 @@ try {
   const gameBackup = (await call('GET', '/api/history')).body.backups.find((b) => b.target === 'game');
   assert.equal((await call('POST', '/api/restore', { name: gameBackup.name })).status, 200);
   assert.equal(JSON.parse(await fs.readFile(path.join(root, 'data/game.json'), 'utf8')).default, 'blender');
+  // ── 영어 이름(en)은 저장·되돌리기에서 그대로 ──
+  state = (await call('GET', '/api/state')).body;
+  const withEn = structuredClone(state.monsters.value); withEn.monsters[0].en = { name: 'Testy', note: 'A test note.' };
+  const mEn = structuredClone(state.machines.value); mEn.machines[0].en = { name: 'Tiny', sign: 'CLAW' };
+  mEn.machines[0].kinds = 5;
+  r = await call('POST', '/api/save', { changes: { monsters: { value: withEn, version: state.monsters.version }, machines: { value: mEn, version: state.machines.version } } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const enBackup = r.body.monsters.backup;
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'data/monsters.json'), 'utf8')).monsters[0].en, { name: 'Testy', note: 'A test note.' });
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'data/machines.json'), 'utf8')).machines[0].en, { name: 'Tiny', sign: 'CLAW' });
+  assert.equal(JSON.parse(await fs.readFile(path.join(root, 'data/machines.json'), 'utf8')).machines[0].kinds, 5);
+  const longEn = structuredClone(withEn); longEn.monsters[0].en = { name: 'x'.repeat(LIMITS.en.name + 1) };
+  r = await call('POST', '/api/save', { changes: { monsters: { value: longEn, version: r.body.monsters.version } } });
+  assert.equal(r.status, 422); assert(r.body.errors.some((e) => e.field === 'en.name'), JSON.stringify(r.body.errors));
+  r = { body: { monsters: { version: (await call('GET', '/api/state')).body.monsters.version } } };
+  delete withEn.monsters[0].en;
+  r = await call('POST', '/api/save', { changes: { monsters: { value: withEn, version: r.body.monsters.version } } });
+  assert.equal(r.status, 200);
+  const latest = (await call('GET', '/api/history')).body.backups.find((b) => b.target === 'monsters');
+  assert.equal((await call('POST', '/api/restore', { name: latest.name })).status, 200);
+  assert.equal(JSON.parse(await fs.readFile(path.join(root, 'data/monsters.json'), 'utf8')).monsters[0].en.name, 'Testy', `되돌린 기록 ${latest.name} (${enBackup})`);
+  state = (await call('GET', '/api/state')).body;
+  const noKinds = structuredClone(state.machines.value); delete noKinds.machines[0].kinds;
+  assert.equal((await call('POST', '/api/save', { changes: { machines: { value: noKinds, version: state.machines.version } } })).status, 200);
+  const mBack = (await call('GET', '/api/history')).body.backups.find((b) => b.target === 'machines');
+  assert.equal((await call('POST', '/api/restore', { name: mBack.name })).status, 200);
+  assert.equal(JSON.parse(await fs.readFile(path.join(root, 'data/machines.json'), 'utf8')).machines[0].kinds, 5);
+  state = (await call('GET', '/api/state')).body;
+  const badKinds = structuredClone(state.machines.value); badKinds.machines[0].kinds = LIMITS.kinds.max + 1;
+  r = await call('POST', '/api/save', { changes: { machines: { value: badKinds, version: state.machines.version } } });
+  assert.equal(r.status, 422); assert(r.body.errors.some((e) => e.field === 'kinds'), JSON.stringify(r.body.errors));
+  ok('영어 이름·설명·간판과 한 판 종류 수(kinds)가 저장과 되돌리기에서 남고, 너무 긴 영어는 거절');
   ok('게임 설정: 파일 없이 시작, 버전·시작 기계·기계 바꾸기 검사, 시작 기계 끄기 거절, 코드 기계 고정, 되돌리기');
 
   // ── 올리기 ──

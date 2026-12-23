@@ -3,85 +3,109 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>몬스터 뽑기</title>
-<meta name="description" content="문방구 앞 뽑기 기계에서 봉제 몬스터를 집어 올리는 3D 게임">
-<meta property="og:title" content="몬스터 뽑기">
-<meta property="og:description" content="문방구 앞 뽑기 기계에서 봉제 몬스터를 집어 올리는 3D 게임">
+<title>몬스터 뽑기 · Monster Crane</title>
+<meta name="description" content="문방구 앞 뽑기 기계에서 봉제 몬스터를 집어 올리는 3D 게임. A 3D claw machine full of plush monsters.">
+<meta property="og:title" content="몬스터 뽑기 · Monster Crane">
+<meta property="og:description" content="문방구 앞 뽑기 기계에서 봉제 몬스터를 집어 올리는 3D 게임. A 3D claw machine full of plush monsters.">
 <meta name="theme-color" content="#2f9d97">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23ffcf26'/%3E%3Cpath d='M16 3v8M9 26c-5-6-3-13 7-14 10 1 12 8 7 14M16 12v15' fill='none' stroke='%23d93c22' stroke-width='3.4' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="preload" href="lib/font/Jua.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{"imports":{"three":"./lib/three/three.module.js"}}</script>
+<!-- 차례로 받지 않게 한꺼번에 부른다. 목록은 node test/sim.mjs rules가 실제 import와 맞춰 본다 -->
+<link rel="modulepreload" href="js/lang.js" fetchpriority="high">
+<link rel="modulepreload" href="js/main.js">
+<link rel="modulepreload" href="js/audio.js">
+<link rel="modulepreload" href="js/data.js">
+<link rel="modulepreload" href="js/dolls.js">
+<link rel="modulepreload" href="js/models.js">
+<link rel="modulepreload" href="js/plush.js">
+<link rel="modulepreload" href="js/save.js">
+<link rel="modulepreload" href="js/sim.js">
+<link rel="modulepreload" href="js/scene.js">
+<link rel="modulepreload" href="js/reveal.js">
+<link rel="modulepreload" href="lib/rapier/rapier.mjs">
+<link rel="modulepreload" href="lib/three/three.module.js">
+<link rel="modulepreload" href="lib/three/three.core.js">
+<link rel="modulepreload" href="lib/three/RoomEnvironment.js">
+<link rel="modulepreload" href="lib/three/RoundedBoxGeometry.js">
+<link rel="preload" href="lib/rapier/rapier.wasm" as="fetch" type="application/wasm" crossorigin>
+<link rel="preload" href="data/game.json" as="fetch" crossorigin>
+<link rel="preload" href="data/monsters.json" as="fetch" crossorigin>
+<link rel="preload" href="data/machines.json" as="fetch" crossorigin>
+<link rel="preload" href="data/backdrops.json" as="fetch" crossorigin>
+<script type="module">import { dress, light } from './js/lang.js'; dress(); light();</script>
 </head>
 <body>
-<h1 class="sr">몬스터 뽑기</h1>
-<canvas id="view" aria-label="인형이 쌓인 뽑기 기계. 끌면 돌려 볼 수 있어요."></canvas>
+<h1 class="sr" data-t="title"></h1>
+<canvas id="view" data-label="canvas"></canvas>
 
 <main id="ui" hidden>
   <div id="bar">
-    <section id="state" aria-label="지금 기계">
-      <button id="machineBtn" type="button">기계<br>바꾸기</button>
+    <section id="state" data-label="current">
+      <button id="machineBtn" type="button" data-t="change"></button>
       <div><b id="machineName"></b> <span id="left"></span><p id="status" role="status"></p></div>
     </section>
-    <p id="score"><span id="scoreNum">0</span>점</p>
+    <p id="score"><span id="scoreNum">0</span><span data-t="points"></span></p>
     <div id="tools">
-      <button id="dexBtn" type="button">도감 <b id="dexCount"></b></button>
+      <button id="dexBtn" type="button"><span data-t="dex"></span> <b id="dexCount"></b></button>
       <button id="musicBtn" type="button" class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><ellipse cx="6.2" cy="18" rx="3" ry="2.5"/><ellipse cx="17.2" cy="16" rx="3" ry="2.5"/><path class="off" d="M3 3l18 18"/></svg></button>
       <button id="sfxBtn" type="button" class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h4l5 4.5V5L8 9.5z"/><path class="on" d="M16.5 9a4.5 4.5 0 010 6M19 6.5a8 8 0 010 11"/><path class="off" d="M3 3l18 18"/></svg></button>
-      <button id="helpBtn" type="button" class="icon" aria-label="하는 법 보기">?</button>
+      <button id="helpBtn" type="button" class="icon" data-label="helpBtn">?</button>
     </div>
   </div>
-  <button id="inset" type="button"><span id="insetLabel">위에서 보기</span></button>
+  <button id="inset" type="button"><span id="insetLabel"></span></button>
   <div id="box"></div>
   <div id="pad">
-    <div id="joy" role="group" aria-label="집게 움직이기 레버"><i></i></div>
-    <div id="views" role="group" aria-label="보는 방향">
-      <button type="button" data-yaw="-0.72">왼쪽</button><button type="button" data-yaw="0">앞</button><button type="button" data-yaw="0.72">오른쪽</button><button type="button" id="zoomBtn" aria-pressed="false">크게</button>
+    <div id="joy" role="group" data-label="joystick"><i></i></div>
+    <div id="views" role="group" data-label="viewsLabel">
+      <button type="button" data-yaw="-0.72" data-t="viewLeft"></button><button type="button" data-yaw="0" data-t="viewFront"></button><button type="button" data-yaw="0.72" data-t="viewRight"></button><button type="button" id="zoomBtn" aria-pressed="false" data-t="zoom"></button>
     </div>
-    <button id="drop" type="button"><span>내리기</span><small><b id="time">30</b>초</small></button>
+    <button id="drop" type="button"><span data-t="drop"></span><small><b id="time">30</b><span data-t="seconds"></span></small></button>
   </div>
-  <p id="keys"><kbd>방향키</kbd> 움직이기 <kbd>스페이스</kbd> 내리기 <kbd>C</kbd> 위에서 보기</p>
+  <p id="keys"><kbd data-t="arrows"></kbd> <span data-t="move"></span> <kbd data-t="space"></kbd> <span data-t="drop"></span> <kbd>C</kbd> <span data-t="topView"></span></p>
   <p id="toast" aria-hidden="true"></p>
 </main>
 
-<p id="boot">기계에 불 켜는 중</p>
-<div id="fail" role="alert" hidden><b>기계를 켜지 못했어요</b><p id="failText"></p><button type="button" id="retry">다시 열기</button></div>
+<div id="boot"><p id="bootText" data-t="boot"></p><i id="bulbs"></i></div>
+<div id="fail" role="alert" hidden><b data-t="failed"></b><p id="failText"></p><button type="button" id="retry" data-t="retry"></button></div>
 <div id="flash" aria-hidden="true"></div>
 
 <dialog id="help" aria-labelledby="helpTitle">
-  <h2 id="helpTitle">몬스터 뽑기</h2>
+  <h2 id="helpTitle" data-t="title"></h2>
   <ol>
-    <li><b>자리 잡기</b> <span class="touch">레버를 밀어</span><span class="mouse">방향키나 기계의 레버로</span> 집게를 옮겨요. 빨간 동그라미가 집게가 닿을 자리예요.</li>
-    <li><b>내리기</b> 동그라미가 인형 몸통 한가운데에 오면 내리기를 눌러요. 30초가 지나면 저절로 내려가요.</li>
-    <li><b>챙기기</b> 구멍까지 떨어뜨리지 않고 가면 내 인형! 화면을 끌면 기계를 돌려 볼 수 있어요.</li>
+    <li><b data-t="aim"></b> <span class="touch" data-t="aimTouch"></span><span class="mouse" data-t="aimMouse"></span> <span data-t="aimRest"></span></li>
+    <li><b data-t="drop"></b> <span data-t="dropHelp"></span></li>
+    <li><b data-t="keep"></b> <span data-t="keepHelp"></span></li>
   </ol>
-  <button type="button" class="go" data-close>뽑으러 가기</button>
+  <button type="button" class="go" data-close data-t="start"></button>
+  <p id="langs" role="group" data-label="language"><button type="button" lang="ko">한국어</button> | <button type="button" lang="en">English</button></p>
 </dialog>
 
 <dialog id="machines" aria-labelledby="machinesTitle">
-  <h2 id="machinesTitle">어떤 기계에서 뽑을까요?</h2>
+  <h2 id="machinesTitle"></h2>
   <div id="priceList"></div>
-  <button type="button" class="plain" data-close>지금 기계 계속하기</button>
+  <button type="button" class="plain" data-close data-t="stay"></button>
   <a id="otherVersion" href="./?version=blender"></a>
 </dialog>
 
 <dialog id="dex" aria-labelledby="dexTitle">
-  <h2 id="dexTitle">도감</h2>
+  <h2 id="dexTitle" data-t="dex"></h2>
   <p id="dexSum"></p>
   <ul id="dexList"></ul>
-  <button type="button" class="go" data-close>기계로 돌아가기</button>
+  <button type="button" class="go" data-close data-t="back"></button>
 </dialog>
 
-<dialog id="result" aria-label="뽑은 인형">
+<dialog id="result" data-label="result">
   <div id="show"></div>
-  <p id="skip">누르면 바로 보기</p>
+  <p id="skip" data-t="skip"></p>
   <section id="card" hidden>
     <p id="cardTop"><span id="cardNew"></span><span id="cardElement"></span></p>
     <h2 id="cardName"></h2>
     <p id="cardStars"></p>
     <p id="cardNote"></p>
-    <p id="cardScore"><b id="cardGain"></b> 모두 <span id="cardTotal"></span>점</p>
-    <div><button type="button" class="go" id="again">계속 뽑기</button><button type="button" class="plain" id="toDex">도감 보기</button></div>
+    <p id="cardScore"><b id="cardGain"></b> <span data-t="total"></span> <span id="cardTotal"></span><span data-t="points"></span></p>
+    <div><button type="button" class="go" id="again" data-t="again"></button><button type="button" class="plain" id="toDex" data-t="toDex"></button></div>
   </section>
   <p id="live" class="sr" aria-live="assertive"></p>
 </dialog>

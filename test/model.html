@@ -24,7 +24,7 @@ const q = new URLSearchParams(location.search), species = MONSTERS.find((s) => s
 const r = new THREE.WebGLRenderer({ antialias: true });
 r.setPixelRatio(devicePixelRatio); r.setSize(innerWidth, innerHeight); r.toneMapping = THREE.NeutralToneMapping; document.body.append(r.domElement);
 // 조명은 test/dolls.html 과 같다
-const scene = new THREE.Scene(); scene.background = new THREE.Color('#9fc9c4');
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#9fc9c4');  window.__scene = scene;   // 점검용(콘솔에서 재질 값을 바꿔 본다)
 scene.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.55;
 const sun = new THREE.DirectionalLight('#fff1d6', 2.6); sun.position.set(-3, 5, 6); scene.add(sun);
 const skins = plushSkins(); skins.layers = 8;

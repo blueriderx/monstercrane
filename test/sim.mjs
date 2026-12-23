@@ -6,9 +6,11 @@
 // --data <폴더>  그 폴더의 json으로 시험   --json  결과를 한 줄 JSON으로(성공률이 범위를 벗어나도 실패로 끝내지 않는다)
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { MACHINES, MONSTERS, isRare, loadData, loadGame, parseBackdrops, parseGame, parseMachines, parseMonsters } from '../js/data.js';
+import { MACHINES, MONSTERS, ELEMENTS, LIMITS, applyData, isRare, loadData, loadGame, parseBackdrops, parseGame, parseMachines, parseMonsters } from '../js/data.js';
+import { NO_MODEL, SPECIES } from '../js/dolls.js';
+import { TEXT, pickLang } from '../js/lang.js';
 import { parseSave } from '../js/save.js';
 import { DT, Sim, initPhysics } from '../js/sim.js';
 
@@ -18,7 +20,7 @@ const folder = resolve(take('--data') ?? join(dirname(import.meta.filename), '..
 const pass = ['--data', folder, ...(json ? ['--json'] : []), ...(home ? ['--machine', home] : []), ...(version ? ['--version', version] : [])];
 const readJson = (name) => JSON.parse(readFileSync(join(folder, `${name}.json`), 'utf8'));
 await loadData({ read: readJson, version });
-await initPhysics();
+await initPhysics(readFileSync(join(import.meta.dirname, '../lib/rapier/rapier.wasm')));
 const say = (text) => { if (!json) console.log(text); };
 const results = [];
 const together = async (jobs) => { // 동시에 셋까지. 자식의 --json 결과는 모아서 한 줄로 낸다
@@ -121,7 +123,7 @@ function trial(m, layouts, label = `${m.id.padEnd(5)} ${m.name}`) {
 const machine = MACHINES.find((m) => m.id === only);
 /** 목표 35~65%에, 이만큼 뽑았을 때 우연히 벗어날 수 있는 폭(표준오차 두 배)을 더한 범위. 48회면 21~79%, 96회면 25~75%. */
 const near = (rate, tries) => Math.abs(rate - 0.5) < 0.15 + 2 * Math.sqrt(0.25 / tries);
-if (machine) { const rate = trial(machine, Number(args[1] ?? 8)), { tries } = results.at(-1); assert(json || near(rate, tries), `${machine.id}: ${tries}회 성공률 ${(rate * 100).toFixed(0)}%가 목표 35~65%에서 너무 멀다`); }
+if (machine) { const rate = trial(machine, Number(args[1] ?? 8)), { tries } = results.at(-1); if (rate < 0.3) console.warn(`경고: ${machine.id} 성공률 ${(rate * 100).toFixed(0)}%. 30% 아래면 집게가 약해졌을 수 있다. node test/sim.mjs ${machine.id} 16 으로 다시 재 본다`); assert(json || near(rate, tries), `${machine.id}: ${tries}회 성공률 ${(rate * 100).toFixed(0)}%가 목표 35~65%에서 너무 멀다`); }
 else assert([undefined, 'species', 'rules'].includes(only), `없거나 꺼진 기계: ${only}`);
 if (only === 'species' && args[1]) {
   const monster = MONSTERS.find((k) => k.id === args[1]), base = MACHINES.find((m) => m.id === (home ?? 'mid')) ?? MACHINES[0];
@@ -150,6 +152,16 @@ if (!only || only === 'rules') {
 
   // 채우다가 집게에 걸린 인형 없이 시작한다
   for (let seed = 1000; seed < 1020; seed++) { const k = new Sim(usual, seed); untilReady(k, 6); assert(!k.held(), `시작부터 집게에 인형이 있다(seed ${seed})`); k.dispose(); }
+
+  // 한 판에 kinds종까지만 나오고, 여러 판이면 모든 종이 비중대로 나온다
+  const seen = {}, total = usual.species.reduce((n, k) => n + k.weight, 0), rounds = 400;
+  for (let seed = 1; seed <= rounds; seed++) {
+    const k = new Sim(usual, seed), here = k.dolls.map((o) => o.species.id); k.dispose();
+    assert(k.dolls.every((o) => usual.species.includes(o.species)), '원본 종을 그대로 쓴다(희귀 표시가 비중을 본다)');
+    assert(new Set(here).size <= usual.kinds, `seed ${seed}: ${new Set(here).size}종`);
+    for (const id of here) seen[id] = (seen[id] ?? 0) + 1;
+  }
+  for (const { id, weight } of usual.species) assert(Math.abs((seen[id] ?? 0) / (rounds * usual.count) / (weight / total) - 1) < 0.5, `${id}: 비중보다 너무 자주 또는 드물게 나온다(${seen[id] ?? 0})`);
 
   // 구멍에 넣은 인형은 정확히 한 번 집계되고, 다 뽑으면 다시 채운다
   const start = sim.dolls.length;
@@ -193,11 +205,20 @@ if (!only || only === 'rules') {
   for (const patch of [{ id: 'Fox' }, { id: 'morak' }, { name: ' ' }, { element: '독' }, { weight: NaN }, { weight: '1' }, { model: undefined }, { model: { file: '../secret.glb' } }, { model: { file: 'https://example.com/a.glb' } }, { model: { file: 'blob:x' } }, { colliders: [] }, { colliders: [{ type: 'capsule', a: [0, 0, 0], b: [0, 0, 0], r: 0.2 }] }, { colliders: [{ type: 'ball', p: [0, 0], r: 0.2 }] }, { colliders: Array(17).fill(custom.colliders[0]) }, { versions: [] }, { grab: 0 }, { grab: 3 }, { grab: '1' }]) {
     const { value, errors } = one(patch); assert.equal(value.monsters.length, 0, JSON.stringify(patch)); assert(errors.length > 0 && errors.every((e) => /[가-힣]/.test(e.message)));
   }
+  // 영어 칸은 선택이다: 없거나 비면 한국어, 틀리면 en.칸 이름으로 알린다
+  for (const en of [undefined, null, {}, { name: ' ' }]) assert.equal(one({ en }).value.monsters[0].en, undefined);
+  assert.deepEqual(one({ en: { name: ' Foxy ', note: '' } }).value.monsters[0].en, { name: 'Foxy' });
+  for (const [en, field] of [[{ name: 'x'.repeat(LIMITS.en.name + 1) }, 'en.name'], [{ note: 3 }, 'en.note'], ['Foxy', 'en']]) assert.deepEqual(one({ en }).errors.map((e) => e.field), [field]);
+  assert(raw.monsters.every((k) => k.en?.name && (k.en.note || !k.note)), '몬스터에 영어 이름·설명이 없다');
   assert.equal(parseMonsters({ version: 1, monsters: [custom, custom, { ...custom, id: 'fox-2' }] }).value.monsters.length, 2, '겹친 아이디는 하나만');
   const box = (patch, known = ids) => parseMachines({ ...rawMachines, machines: [{ ...rawMachines.machines[0], ...patch }] }, known);
-  for (const patch of [{ w: 1 }, { count: 0 }, { count: 1.5 }, { s: 2 }, { count: 80, w: 5, d: 4, h: 4.5 }, { count: 75 }, { colors: { body: 'red', roof: '#ffffff', panel: '#ffffff' } }, { monsters: [] }, { monsters: ['nobody'] }, { model: 'models/custom/x.glb' }, { backdrop: null }]) assert.equal(box(patch).value.machines.length, 0, JSON.stringify(patch));
+  for (const patch of [{ w: 1 }, { count: 0 }, { count: 1.5 }, { kinds: 0 }, { kinds: 2.5 }, { kinds: 21 }, { s: 2 }, { count: 80, w: 5, d: 4, h: 4.5 }, { count: 75 }, { colors: { body: 'red', roof: '#ffffff', panel: '#ffffff' } }, { monsters: [] }, { monsters: ['nobody'] }, { model: 'models/custom/x.glb' }, { backdrop: null }]) assert.equal(box(patch).value.machines.length, 0, JSON.stringify(patch));
+  assert.equal(box({ kinds: undefined }).value.machines[0].kinds, 9);
   const partly = box({ monsters: [ids[0], 'nobody'] }); assert.deepEqual(partly.value.machines[0].monsters, [ids[0]]); assert.equal(partly.errors.length, 1);
   assert.equal(parseBackdrops({ version: 1, backdrops: [{ id: 'park', name: '공원', type: 'image', file: 'assets/backdrop/park.webp' }, { id: 'bad', name: '나쁨', type: 'image', file: 'assets/backdrop/x.svg' }] }).value.backdrops.length, 1);
+  const names = (lang, en) => { applyData({ monsters: { version: 1, monsters: [{ ...raw.monsters[0], en }] }, machines: rawMachines, backdrops: readJson('backdrops') }, { lang }); return [MONSTERS[0].name, MONSTERS[0].note]; };
+  const { name, note } = raw.monsters[0];
+  assert.deepEqual(names('ko', { name: 'A', note: 'B' }), [name, note]); assert.deepEqual(names('en', { name: 'A', note: 'B' }), ['A', 'B']); assert.deepEqual(names('en', { name: 'A' }), ['A', note]); assert.deepEqual(names('en'), [name, note]);
   // 게임 설정: 틀린 칸만, 파일이 깨지면 전부 처음 값
   const first = { version: 1, default: 'code', machine: 'mid', choose: false }, set = { version: 1, default: 'blender', machine: 'big', choose: true };
   assert.deepEqual(parseGame(readJson('game')).errors, []);
@@ -207,9 +228,31 @@ if (!only || only === 'rules') {
   for (const read of [async () => null, async () => [], async () => ({ version: 2, choose: true }), async () => { throw new Error('404'); }]) assert.deepEqual(await loadGame(read), first);
   console.warn = warn;
   assert.equal(parseMachines({ ...rawMachines, machines: [{ ...rawMachines.machines[0], model: 'code' }] }, ids).value.machines[0].model, 'code');
+  // 문구: 두 언어의 키와 꼴이 같고, 영어에 한글이 없고, html이 쓰는 키가 모두 있다
+  const shape = (o) => Object.entries(o).map(([k, v]) => (typeof v === 'object' ? [k, shape(v)] : [k, typeof v])).sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  assert.deepEqual(shape(TEXT.en), shape(TEXT.ko));
+  const plain = (o) => Object.values(o).flatMap((v) => (typeof v === 'object' ? plain(v) : typeof v === 'function' ? v('A', 1, 2, 3, 4, 5) : v));
+  assert.deepEqual(plain(TEXT.en).filter((v) => !v.trim() || /[가-힣]/.test(v)), []);
+  assert.deepEqual(Object.keys(TEXT.ko.elements), ELEMENTS);
+  const root = join(import.meta.dirname, '..'), page = readFileSync(join(root, 'index.html'), 'utf8');
+  for (const [, key] of page.matchAll(/data-(?:t|label)="(\w+)"/g)) assert.equal(typeof TEXT.en[key], 'string', `index.html: 없는 문구 ${key}`);
+  for (const [asked, saved, first, want] of [['en', 'ko', 'ko-KR', 'en'], ['fr', 'ko', 'en-US', 'ko'], [null, null, 'ko', 'ko'], [null, null, 'ko-KR', 'ko'], [null, 'x', 'kok-IN', 'en'], [null, null, 'ja', 'en'], [null, null, undefined, 'en'], ['constructor', null, 'ko', 'ko']]) assert.equal(pickLang(asked, saved, first), want, `${asked}/${saved}/${first}`);
+  // 미리 받기: index.html의 목록 = main.js에서 import를 따라가 닿는 모든 파일. 빠지면 차례로 받느라 느려지고, 남으면 헛받는다
+  const reach = new Set(), later = /^lib\/three\/(loaders|utils)\//; // GLB는 놀 수 있게 된 뒤에 받는다
+  const walk = (file) => {
+    if (reach.has(file) || later.test(file)) return;
+    reach.add(file);
+    for (const [, from, dynamic] of readFileSync(join(root, file), 'utf8').matchAll(/^(?:import|export)\b[^'"]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\('([^']+)'\)/gm)) walk(from === 'three' ? 'lib/three/three.module.js' : join(dirname(file), from ?? dynamic));
+  };
+  walk('js/main.js');
+  const listed = [...page.matchAll(/<link rel="modulepreload" href="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(listed.toSorted(), [...reach].toSorted(), 'index.html의 modulepreload 목록이 실제 import와 다르다');
+  for (const [, file] of page.matchAll(/<link rel="preload" href="([^"]+)"/g)) assert(existsSync(join(root, file)), `미리 받을 파일이 없다: ${file}`);
+  // Blender 인형: NO_MODEL에 적힌 종만 파일이 없다
+  for (const { id } of SPECIES) for (const file of [`${id}.glb`, `${id}_near.glb`]) assert.equal(existsSync(join(root, 'models/dolls', file)), !NO_MODEL.has(id), NO_MODEL.has(id) ? `${file}이 생겼다. js/dolls.js의 NO_MODEL에서 ${id}를 뺀다` : `${file}이 없다. 아직 없는 인형이면 js/dolls.js의 NO_MODEL에 적는다`);
   // 추가한 모델의 충돌체로도 집힌다
   const fox = new Sim({ ...usual, species: [{ ...custom, colliders: [{ type: 'ball', p: [0, 0.2, 0], r: 0.42 }, { type: 'capsule', a: [0, -0.4, 0], b: [0, -0.1, 0], r: 0.3 }] }] }, 7);
   untilReady(fox, 6); fox.drop(); untilReady(fox); fox.dispose();
-  say('불변 조건 통과: 타이머 자동 하강, 1회 집계, 재충전, 이탈 복구, 저장값 복구, 데이터 검사');
+  say('불변 조건 통과: 타이머 자동 하강, 1회 집계, 한 판의 종류 수와 비중, 재충전, 이탈 복구, 저장값 복구, 데이터 검사, 두 언어 문구');
 }
 if (json) console.log(JSON.stringify({ results }));

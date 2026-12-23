@@ -12,9 +12,11 @@ export const LIMITS = {
   model: { scale: range(0.01, 100, 0.01), rotate: range(-180, 180, 1), offset: range(-3, 3, 0.01) }, // rotate는 도(°)
   collider: { p: range(-1.5, 1.5, 0.01), r: range(0.03, 1.2, 0.01), count: range(1, 16, 1) },
   machine: { s: range(0.5, 2, 0.01), count: range(1, 80, 1), points: range(1, 1000, 1), w: range(4, 14, 0.1), d: range(3, 10, 0.1), h: range(4, 12, 0.1), grip: range(0.02, 1, 0.01) },
+  kinds: range(1, 20, 1), // 한 판에 나오는 몬스터 종류의 최대
   turnSeconds: range(5, 120, 1),
   light: { strength: range(0.1, 3, 0.05) },
   text: { name: 12, note: 80, sign: 12, backdropName: 20 },
+  en: { name: 18, note: 110, sign: 18 }, // 영어는 같은 뜻이라도 길다
 };
 /** 유리 상자는 인형·집게 크기(s)의 이 배수보다 커야 구멍과 집게가 들어간다. */
 export const ROOM = { w: 5.5, d: 4.2, h: 5 };
@@ -44,6 +46,19 @@ function reader(raw, id, errors) {
       if (v === null || (!v && !empty)) return bad(key, '글자를 넣어 주세요');
       return [...v].length > max ? bad(key, `${max}자까지 넣을 수 있어요`) : v;
     },
+    /** 선택 항목 en: { en: { 채운 칸만 } }. 없거나 모두 비었으면 {}라서 그 칸은 한국어가 대신한다. */
+    en: (keys) => {
+      if (raw.en === undefined || raw.en === null) return {};
+      if (!isObject(raw.en)) { bad('en', '영어 문구를 읽을 수 없어요'); return {}; }
+      const out = {};
+      for (const key of keys) {
+        const v = raw.en[key] ?? '';
+        if (typeof v !== 'string') bad(`en.${key}`, '글자를 넣어 주세요');
+        else if ([...v.trim()].length > LIMITS.en[key]) bad(`en.${key}`, `영어는 ${LIMITS.en[key]}자까지 넣을 수 있어요`);
+        else if (v.trim()) out[key] = v.trim();
+      }
+      return Object.keys(out).length ? { en: out } : {};
+    },
     vec: (v, limit, field) => (Array.isArray(v) && v.length === 3 ? v.map((n) => number(n, limit, field)) : bad(field, '숫자 세 개가 필요해요')),
     flag: (key, fallback) => (raw[key] === undefined ? fallback : typeof raw[key] === 'boolean' ? raw[key] : bad(key, '켜기나 끄기여야 해요')),
     file: (v, kind, preview) => (typeof v === 'string' && (FILES[kind].test(v) || (preview && v.startsWith('blob:'))) ? v : bad(kind === 'image' || kind === 'glb' ? 'file' : 'model', '쓸 수 없는 파일 경로예요')),
@@ -71,7 +86,7 @@ const isBuiltin = (id) => BUILTIN.some((k) => k.id === id);
 /** preview: 아직 저장하지 않은 파일(blob: 주소)도 받는다. */
 export function parseMonsters(raw, { preview = false } = {}) {
   return parseList(raw, 'monsters', (m, r) => {
-    const out = { id: m.id, name: r.text('name', LIMITS.text.name), element: ELEMENTS.includes(m.element) ? m.element : r.bad('element', '속성을 골라 주세요'), note: r.text('note', LIMITS.text.note, true), weight: r.num('weight', LIMITS.monster.weight), enabled: r.flag('enabled', true) };
+    const out = { id: m.id, name: r.text('name', LIMITS.text.name), element: ELEMENTS.includes(m.element) ? m.element : r.bad('element', '속성을 골라 주세요'), note: r.text('note', LIMITS.text.note, true), weight: r.num('weight', LIMITS.monster.weight), enabled: r.flag('enabled', true), ...r.en(['name', 'note']) };
     if (m.versions !== undefined) out.versions = Array.isArray(m.versions) && m.versions.length && m.versions.every((v) => VERSIONS.includes(v)) ? [...new Set(m.versions)] : r.bad('versions', '나올 버전을 하나 이상 골라 주세요');
     if (m.model === undefined || m.model === null) { if (!isBuiltin(m.id)) r.bad('model', '모델 파일이 필요해요'); return out; }
     if (isBuiltin(m.id)) { r.bad('id', '기본 몬스터가 쓰는 아이디예요'); return out; }
@@ -94,8 +109,9 @@ export function parseMonsters(raw, { preview = false } = {}) {
 
 export function parseMachines(raw, monsterIds, { preview = false } = {}) {
   const errors = [], out = parseList(raw, 'machines', (m, r) => {
-    const L = LIMITS.machine, v = { id: m.id, name: r.text('name', LIMITS.text.name), enabled: r.flag('enabled', true) };
+    const L = LIMITS.machine, v = { id: m.id, name: r.text('name', LIMITS.text.name), enabled: r.flag('enabled', true), ...r.en(['name', 'sign']) };
     for (const key of Object.keys(L)) v[key] = r.num(key, L[key]);
+    v.kinds = m.kinds === undefined ? 9 : r.num('kinds', LIMITS.kinds);
     for (const [key, k] of Object.entries(ROOM)) if (v[key] < k * v.s) r.bad(key, `인형 크기 ${v.s}에는 ${(k * v.s).toFixed(1)} 이상이어야 해요`);
     const most = roomFor(v);
     if (v.count > most) r.bad('count', `이 크기에는 ${most}마리까지 들어가요`);
@@ -150,20 +166,21 @@ export let MACHINES = [];
 export const isRare = (monster) => monster.weight < 0.5;
 const INK = { 불: '#b83a1c', 물: '#1c6296', 풀: '#2b7f42', 전기: '#a62a50', 얼음: '#4f5fae', 바위: '#8a5a22', 바람: '#17777c', 소리: '#6243ab', 달: '#343c8c', 별: '#a8541f' };
 
-/** 원본 세 개를 검사해 목록을 채운다. 게임을 열 수 없을 만큼 깨졌으면 던진다. */
-export function applyData(raw, { version = 'code', preview = false } = {}) {
+/** 원본 세 개를 검사해 목록을 채운다. lang이 'en'이면 en에 채운 칸이 한국어를 덮는다. 게임을 열 수 없을 만큼 깨졌으면 lang.js의 문구 키를 던진다. */
+export function applyData(raw, { version = 'code', preview = false, lang = 'ko' } = {}) {
+  const local = (item) => (lang === 'en' ? { ...item, ...item.en } : item);
   const monsters = parseMonsters(raw.monsters, { preview }), machines = parseMachines(raw.machines, monsters.value?.monsters.map((k) => k.id) ?? [], { preview }), backdrops = parseBackdrops(raw.backdrops, { preview });
   const errors = [...monsters.errors, ...machines.errors, ...backdrops.errors];
   for (const e of errors) console.warn(`데이터: ${[e.id, e.field, e.message].filter(Boolean).join(' / ')}`);
-  if (!monsters.value || !machines.value || !backdrops.value?.backdrops.length) throw new Error('게임 데이터가 깨져서 기계를 켤 수 없어요. data 폴더의 파일을 확인해 주세요.');
+  if (!monsters.value || !machines.value || !backdrops.value?.backdrops.length) throw new Error('dataBroken');
   const list = monsters.value.monsters.filter((k) => k.enabled && (!k.versions || k.versions.includes(version)))
-    .map((k) => ({ ink: INK[k.element], tint: INK[k.element], ...BUILTIN.find((b) => b.id === k.id), ...k }));
+    .map((k) => ({ ink: INK[k.element], tint: INK[k.element], ...BUILTIN.find((b) => b.id === k.id), ...local(k) }));
   const looks = backdrops.value.backdrops, open = machines.value.machines.filter((m) => m.enabled).map((m) => {
     const look = looks.find((b) => b.id === m.backdrop);
     if (!look) console.warn(`데이터: ${m.id} / backdrop / 없는 배경이라 ${looks[0].name}(으)로 바꿨어요`);
-    return { ...m, turnSeconds: machines.value.turnSeconds, look: look ?? looks[0], species: list.filter((k) => !m.monsters || m.monsters.includes(k.id)) };
+    return { ...local(m), turnSeconds: machines.value.turnSeconds, look: look ?? looks[0], species: list.filter((k) => !m.monsters || m.monsters.includes(k.id)) };
   }).filter((m) => m.species.length || console.warn(`데이터: ${m.id} / 나올 몬스터가 모두 꺼져 있어 뺐어요`));
-  if (!open.length) throw new Error('켜진 기계가 없어요. 기계와 몬스터를 하나 이상 켜 주세요.');
+  if (!open.length) throw new Error('noMachine');
   MONSTERS = list; MACHINES = open;
 }
 /** 모델을 못 읽은 몬스터를 이번 판에서 뺀다. */
@@ -174,7 +191,7 @@ export function dropMonster(id) {
 
 const fetchJson = async (name) => {
   const r = await fetch(new URL(`../data/${name}.json`, import.meta.url), { cache: 'no-cache' });
-  if (!r.ok) throw new Error(`게임 데이터(${name})를 불러오지 못했어요. 인터넷 연결을 확인하고 다시 열어 주세요.`);
+  if (!r.ok) throw new Error('dataMissing');
   return r.json().catch(() => null); // 깨진 파일은 applyData가 안내한다
 };
 /** data/game.json. 파일이 없거나 깨졌으면 처음 값으로 연다. */
@@ -184,7 +201,7 @@ export async function loadGame(read = fetchJson) {
   return value ?? GAME;
 }
 /** data/*.json을 읽어 목록을 채운다. node에서는 read(이름)으로 파일을 읽어 넘긴다. */
-export async function loadData({ version, read = fetchJson } = {}) {
+export async function loadData({ version, lang, read = fetchJson } = {}) {
   const [monsters, machines, backdrops] = await Promise.all(['monsters', 'machines', 'backdrops'].map(read));
-  applyData({ monsters, machines, backdrops }, { version });
+  applyData({ monsters, machines, backdrops }, { version, lang });
 }

@@ -1,6 +1,7 @@
 // GLB 읽기. 추가한 몬스터·기계·배경과 blender 버전의 인형이 여기를 거친다.
 // 코드 버전에 GLB를 쓰는 항목이 없으면 GLTFLoader도 모델 파일도 받지 않는다.
 import * as THREE from 'three';
+import { NO_MODEL } from './dolls.js';
 
 const LANES = 5, AGAIN = [500, 1500]; // 한꺼번에 받는 수(간단한 서버는 20개를 몰아 받으면 연결을 끊는다), 다시 받기까지 쉬는 시간(ms)
 const waiting = [];
@@ -21,7 +22,7 @@ export async function loadGlb(file, fresh = false, onBytes = () => {}) {
     onBytes(0);
     try {
       return (await inLane(async () => {
-        loader ??= new (await import('../lib/three/loaders/GLTFLoader.js')).GLTFLoader();
+        loader ??= new (await Promise.all([import('../lib/three/loaders/GLTFLoader.js'), import('../lib/three/utils/BufferGeometryUtils.js'), import('../lib/three/utils/SkeletonUtils.js')]))[0].GLTFLoader(); // 뒤 둘은 앞엣것이 쓰는 파일. 차례로 받지 않게 같이 부른다
         loader.setRequestHeader(fresh && !blob ? { 'Cache-Control': 'no-cache' } : {});
         return loader.loadAsync(url, (e) => onBytes(e.loaded));
       })).scene;
@@ -34,6 +35,7 @@ export async function loadGlb(file, fresh = false, onBytes = () => {}) {
 
 /** 몬스터 id → { key, parts: [{ geometry, material, fur }] }. plush.js의 plushMesh가 여기 있는 종은 코드 모양 대신 쓴다. */
 export const dollModels = new Map();
+const coming = new Map(); // 받고 있는 종: id → { key, parts: 약속 }
 
 /** 정수로 줄인 값(KHR_mesh_quantization)을 Float32로 푼다. 정수 배열에 자리를 구워 넣으면 값이 잘린다. */
 function unpack(from) {
@@ -61,28 +63,30 @@ function partsOf(scene, { scale = 1, rotate = [0, 0, 0], offset = [0, 0, 0], fur
 }
 
 /**
- * 목록에서 모델이 필요한 종만 받는다. progress(끝난 수, 전체, 받은 바이트)
+ * 목록에서 모델이 필요한 종만 받는다. progress(끝난 수, 전체, 받은 바이트), arrived(id): 한 종이 도착할 때마다
  * 추가한 몬스터가 실패하면 그 id를 돌려준다. blender 버전의 기본 몬스터는 실패하면 코드 모양으로 남는다.
  * 파일이 없던 것(404)만 기억하고, 연결 문제로 못 받은 것은 다음에 불릴 때 다시 받아 본다.
  */
-export async function loadDolls(list, { version, fresh = false, progress = () => {} } = {}) {
-  const failed = [], jobs = [...new Set(list)].map((k) => ({ id: k.id, custom: !!k.model, model: k.model ?? (version === 'blender' ? { file: `models/dolls/${k.id}.glb`, fur: true } : null) }))
+export async function loadDolls(list, { version, fresh = false, progress = () => {}, arrived = () => {} } = {}) {
+  const failed = [], jobs = [...new Set(list)].map((k) => ({ id: k.id, custom: !!k.model, model: k.model ?? (version === 'blender' && !NO_MODEL.has(k.id) ? { file: `models/dolls/${k.id}.glb`, fur: true } : null) }))
     .filter(({ id, model }) => model && dollModels.get(id)?.key !== JSON.stringify(model));
   let done = 0;
   const got = new Map(), tell = () => progress(done, jobs.length, [...got.values()].reduce((a, b) => a + b, 0));
   await Promise.all(jobs.map(async ({ id, custom, model }) => {
     const key = JSON.stringify(model);
+    // 같은 종을 두 곳에서 부르면(뒤에서 받는 중에 도감을 열면) 한 번만 받는다
+    if (coming.get(id)?.key !== key) coming.set(id, { key, parts: loadGlb(model.file, fresh, (n) => { got.set(id, n); tell(); }).then((scene) => partsOf(scene, model)) });
+    const { parts } = coming.get(id);
     try {
-      const parts = partsOf(await loadGlb(model.file, fresh, (n) => { got.set(id, n); tell(); }), model);
-      dropDoll(id);
-      dollModels.set(id, { key, parts });
+      const made = await parts;
+      if (dollModels.get(id)?.parts !== made) { dropDoll(id); dollModels.set(id, { key, parts: made }); }
+      arrived(id);
     } catch (e) {
-      if (custom) { failed.push(id); console.warn(`모델을 읽지 못해 ${id}을(를) 뺐어요: ${e.message}`); } else dollModels.set(id, { key: isMissing(e) ? key : null, parts: null });
+      if (custom) { failed.push(id); console.warn(`모델을 읽지 못해 ${id}을(를) 뺐어요: ${e.message}`); } else { dollModels.set(id, { key: isMissing(e) ? key : null, parts: null }); console.info(`Blender 모델을 받지 못해 코드 모양으로 둔 몬스터: ${id}`); }
     }
+    if (coming.get(id)?.parts === parts) coming.delete(id);
     done++; tell();
   }));
-  const plain = jobs.filter(({ id }) => dollModels.get(id)?.parts === null).map(({ id }) => id);
-  if (plain.length) console.info(`Blender 모델이 없어 코드 모양으로 대신한 몬스터: ${plain.join(', ')}`);
   return failed;
 }
 /** 뽑은 인형을 크게 보여 줄 확대용 모델(models/dolls/<id>_near.glb). 없으면 null. 쓴 쪽이 dropParts로 치운다. */

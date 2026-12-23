@@ -421,3 +421,9 @@ export function colliders({ parts, colliders: given }) {
     return { type: 'capsule', a: at(-1), b: at(1), r };
   });
 }
+
+/** Blender 모델이 아직 없는 기본 몬스터. 없는 파일을 찾지 않게 적어 둔다. 파일과 어긋나면 node test/sim.mjs rules가 알린다. */
+export const NO_MODEL = new Set([
+  'tteukkeum', 'cheombeong', 'kkubeok', 'jjareureu', 'kkureukdol', 'sallang', 'ppuuri', 'choseungpaeng', 'byeolrok',
+  'morak', 'pongma', 'pusil', 'beontteuk', 'seorideung', 'doltap', 'yeondal', 'dungdung', 'bojagwi', 'tokbyeol',
+]);

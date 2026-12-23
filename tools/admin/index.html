@@ -46,6 +46,10 @@ if (document.querySelector('meta[name="admin-token"]').content === '__ADMIN' + '
         <button type="button" data-version="code" aria-pressed="true">코드 버전</button>
         <button type="button" data-version="blender" aria-pressed="false">Blender 버전</button>
       </div>
+      <div id="langSwitch" class="switch" role="group" aria-label="미리보기 글자(저장되지 않음)">
+        <button type="button" data-lang="ko" aria-pressed="true">한국어</button>
+        <button type="button" data-lang="en" aria-pressed="false" lang="en">English</button>
+      </div>
       <p id="stageHint"></p>
     </div>
     <div id="stage">

@@ -150,9 +150,9 @@ details[open] > summary { margin-bottom: 10px; }
 .hist .what { font-family: var(--display); font-size: 16px; }
 .hist .when { font-size: 13px; color: var(--muted); }
 
-#stageSwitch, #versionSwitch { display: inline-flex; background: var(--paper); border-radius: 12px; padding: 3px; box-shadow: inset 0 0 0 1px var(--line); }
-#stageSwitch button, #versionSwitch button { border: 0; background: transparent; color: var(--grape); font-size: 15px; padding: 6px 12px; border-radius: 9px; cursor: pointer; }
-#stageSwitch button[aria-pressed="true"], #versionSwitch button[aria-pressed="true"] { background: var(--grape); color: #fff; }
+#stageSwitch, #versionSwitch, #langSwitch { display: inline-flex; background: var(--paper); border-radius: 12px; padding: 3px; box-shadow: inset 0 0 0 1px var(--line); }
+#stageSwitch button, #versionSwitch button, #langSwitch button { border: 0; background: transparent; color: var(--grape); font-size: 15px; padding: 6px 12px; border-radius: 9px; cursor: pointer; }
+#stageSwitch button[aria-pressed="true"], #versionSwitch button[aria-pressed="true"], #langSwitch button[aria-pressed="true"] { background: var(--grape); color: #fff; }
 
 #toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: var(--grape); color: #fff; padding: 12px 20px; border-radius: 14px; box-shadow: 0 8px 24px rgb(58 27 77 / .3); max-width: min(560px, 92vw); z-index: 10; }
 #toast.bad { background: var(--tomato); }

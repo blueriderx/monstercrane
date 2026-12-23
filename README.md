@@ -2,13 +2,13 @@
 
 **English** | [한국어](README.ko.md)
 
-**[Play now](https://blueriderx.github.io/monstercrane/)** (the game itself is in Korean)
+**Play now: [English](https://blueriderx.github.io/monstercrane/?lang=en) | [한국어](https://blueriderx.github.io/monstercrane/?lang=ko)**
 
 A 3D claw machine game that runs in the browser. Grab one of 20 plush monsters with the claw and drop it into the chute. Wins are never decided by random numbers, only by contact and friction between the claw and the plush.
 
 ## How to play
 - Move: the on-screen lever, the red lever on the machine, arrow keys or WASD
-- Drop: the "내리기" button, the red button on the machine, or Space
+- Drop: the Drop button, the red button on the machine, or Space
 - Camera: drag to turn, pinch or scroll to zoom, `C` for the top view
 - The claw drops by itself 30 seconds after your first move.
 

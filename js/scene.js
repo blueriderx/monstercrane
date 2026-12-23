@@ -2,8 +2,9 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from '../lib/three/RoomEnvironment.js';
 import { RoundedBoxGeometry } from '../lib/three/RoundedBoxGeometry.js';
+import { T, lang } from './lang.js';
 import { loadGlb } from './models.js';
-import { FUR_LAYER, aimSpot, plushMesh, plushSkins, withAim } from './plush.js';
+import { FUR_LAYER, aimSpot, dropShape, hasShape, plushMesh, plushSkins, withAim } from './plush.js';
 import { CLAW_SHAPE, chuteOf } from './sim.js';
 
 export const FONT = '"Jua"';
@@ -62,15 +63,34 @@ const gridTexture = () => {
   return t;
 };
 
-function textPlane(text, height, { color = GRAPE, back, weight = `400 100px ${FONT}` } = {}) {
+function textPlane(text, height, { color = GRAPE, back, wide = 0, weight = `400 100px ${FONT}` } = {}) { // back: 글자 뒤 바탕색, wide: 바탕의 최소 폭
   const probe = document.createElement('canvas').getContext('2d');
   probe.font = weight;
-  const W = Math.ceil(probe.measureText(text).width) + 60;
+  const W = Math.ceil(Math.max(probe.measureText(text).width + 60, (wide * 150) / height));
   const map = canvasTexture(W, 150, (g) => {
     if (back) { g.fillStyle = back; g.beginPath(); g.roundRect(0, 0, W, 150, 26); g.fill(); }
     g.font = weight; g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, W / 2, 80);
+    if (back) { g.strokeStyle = color; g.lineWidth = 6; g.lineJoin = 'round'; g.strokeText(text, W / 2, 80); } // 밝은 바탕에 섞여 가늘어 보이지 않게
   });
   return new THREE.Mesh(new THREE.PlaneGeometry((height * W) / 150, height), new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.7 }));
+}
+
+/** 글자 메시를 숨기고 그 자리에 다른 글자를 단다. 한 메시에 글자가 여럿이라 점마다 가장 가까운 x의 글자로 나눈다. */
+function relabel(mesh, list) {
+  const { position, normal } = mesh.geometry.attributes, v = new THREE.Vector3(), out = new THREE.Vector3().fromBufferAttribute(normal, 0), side = new THREE.Vector3(1, 0, 0), up = out.clone().cross(side);
+  const turn = new THREE.Matrix4().makeBasis(side, up, out), flat = turn.clone().invert(), boxes = list.map(() => new THREE.Box3());
+  for (let i = 0; i < position.count; i++) {
+    v.fromBufferAttribute(position, i);
+    const near = list.reduce((a, [, x], k) => (Math.abs(x - v.x) < Math.abs(list[a][1] - v.x) ? k : a), 0);
+    boxes[near].expandByPoint(v.applyMatrix4(flat));
+  }
+  list.forEach(([text, , back], k) => {
+    if (boxes[k].isEmpty()) return; // 왕 기계에는 나오는 곳 글자가 없다
+    const old = boxes[k].getSize(new THREE.Vector3()), p = textPlane(text, old.y * 1.7, { back, wide: old.x + old.y }); // 글자판 높이는 글자 크기의 1.5배. 바탕은 구운 그림에 남은 옛 글자 그늘을 덮는다
+    p.quaternion.setFromRotationMatrix(turn); boxes[k].getCenter(p.position); p.position.z += 0.004; p.position.applyMatrix4(turn);
+    mesh.parent.add(p);
+  });
+  mesh.visible = false;
 }
 
 const FOV = 27, TOP_FOV = 9; // 위에서 볼 때는 망원으로 당겨 집게와 조준 자리가 어긋나 보이지 않게
@@ -109,9 +129,10 @@ export class Stage {
     this.lever = { x: 0, z: 0 };
     this.press = 0;
     // 작은 창: 따로 그려 두었다가 매 프레임 붙인다(모바일은 드물게 갱신)
-    this.insetTarget = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 2 });
+    // 화면에 바로 그릴 때와 같은 색(톤 매핑한 sRGB)으로 담는다. 다르게 담으면 three가 재질마다 셰이더를 두 벌 컴파일해 시작이 두 배로 늦다
+    this.insetTarget = Object.assign(new THREE.WebGLRenderTarget(4, 4, { colorSpace: THREE.SRGBColorSpace, internalFormat: 'RGBA8', samples: 2 }), { isXRRenderTarget: true });
     this.blit = { scene: new THREE.Scene(), camera: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1) };
-    this.blit.scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: this.insetTarget.texture, depthTest: false })));
+    this.blit.scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ depthTest: false, uniforms: { map: { value: this.insetTarget.texture } }, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: 'uniform sampler2D map; varying vec2 vUv; void main() { gl_FragColor = texture2D(map, vUv); }' })));
     this.frame = 0;
   }
 
@@ -216,20 +237,20 @@ export class Stage {
       map: canvasTexture(512, 660, (g, W, H) => {
         g.fillStyle = '#fffdf6'; g.fillRect(0, 0, W, H);
         g.fillStyle = '#7fd0c4'; g.fillRect(24, 24, W - 48, 210);
-        g.fillStyle = GRAPE; g.textAlign = 'center'; g.font = `400 92px ${FONT}`; g.fillText('준비물', W / 2, 165);
+        g.fillStyle = GRAPE; g.textAlign = 'center'; g.font = `400 92px ${FONT}`; g.fillText(T.signs.list, W / 2, 165);
         g.textAlign = 'left'; g.font = `400 50px ${FONT}`;
-        ['색종이 열 장', '딱풀 하나', '용기 조금'].forEach((s, i) => { g.strokeStyle = TOMATO; g.lineWidth = 7; g.strokeRect(50, 300 + i * 108, 44, 44); if (i < 2) { g.beginPath(); g.moveTo(56, 318 + i * 108); g.lineTo(72, 336 + i * 108); g.lineTo(104, 290 + i * 108); g.stroke(); } g.fillText(s, 128, 341 + i * 108); });
+        T.signs.items.forEach((s, i) => { g.strokeStyle = TOMATO; g.lineWidth = 7; g.strokeRect(50, 300 + i * 108, 44, 44); if (i < 2) { g.beginPath(); g.moveTo(56, 318 + i * 108); g.lineTo(72, 336 + i * 108); g.lineTo(104, 290 + i * 108); g.stroke(); } g.fillText(s, 128, 341 + i * 108); });
       }),
     }));
     p.position.set(x, 3.2, -5.56); p.rotation.z = -0.035; p.receiveShadow = true;
     return p;
   }
 
-  /** 기계 모델(GLB)이 있으면 받아 둔다. 없거나 실패하거나 model이 'code'면 코드로 짓는다. */
-  async loadCabinet(m, version, fresh, onBytes) {
+  /** 기계 모델(GLB)이 있으면 받아 둔다. 다음 setMachine이 입힌다. 없거나 실패하거나 model이 'code'면 코드로 지은 기계 그대로다. */
+  async loadCabinet(m, version, fresh) {
     this.shell = null;
     const file = (this.shellFile = m.model === 'code' ? null : m.model ?? (version === 'blender' ? `models/machine/${m.id}.glb` : null));
-    if (file) try { const shell = await loadGlb(file, fresh, onBytes); if (this.shellFile === file) this.shell = shell; /* 늦게 온 다른 기계 것은 버린다 */ } catch { console.info(`기계 모델 ${file}을 읽지 못해 코드로 지은 기계를 썼어요`); }
+    if (file) try { const shell = await this.compile(await loadGlb(file, fresh)); if (this.shellFile === file) this.shell = shell; /* 늦게 온 다른 기계 것은 버린다 */ } catch { console.info(`기계 모델 ${file}을 읽지 못해 코드로 지은 기계를 썼어요`); }
   }
 
   /** 기계를 새로 짓는다. 이전 기계와 인형은 해제한다. */
@@ -293,12 +314,12 @@ export class Stage {
     frame(winX, winY, winR - winL, winTop - winBottom, front + 0.05);
     add(new THREE.PlaneGeometry(winR - winL, (winTop - winBottom) * 0.46), glass(0.22), winX, winTop - (winTop - winBottom) * 0.23, front + 0.08, { cast: false });
     const say = (text, size, x, y, z, o) => { const t = textPlane(text, size, o); t.position.set(x, y, z); G.add(t); return t; };
-    if (winBottom - bottom > 1.1) say('인형 나오는 곳', 0.4 * u, winX, winBottom - 0.36 * u, front + 0.1);
+    if (winBottom - bottom > 1.1) say(T.signs.chute, 0.4 * u, winX, winBottom - 0.36 * u, front + 0.1);
     // 동전 넣는 곳
     const coinX = w * 0.3, coinY = -2.7 * u;
     add(slab(1.15 * u, 1.35 * u, 0.2), steel, coinX, coinY, front + 0.06);
     add(new THREE.BoxGeometry(0.09 * u, 0.5 * u, 0.06), dark, coinX, coinY + 0.18 * u, front + 0.17);
-    say('100원', 0.3 * u, coinX, coinY - 0.38 * u, front + 0.18);
+    say(T.signs.coin, 0.3 * u, coinX, coinY - 0.38 * u, front + 0.18);
 
     // 앞으로 나온 조작대
     const deck = new THREE.Group(); deck.position.set(0, -0.66 * u, d / 2 + post + 0.95 * u); deck.rotation.x = 0.2; G.add(deck);
@@ -314,7 +335,7 @@ export class Stage {
     add(new THREE.CylinderGeometry(0.52 * u, 0.56 * u, 0.14 * u, 32), steel, bx, 0.25 * u, 0, { to: deck });
     this.button = add(new THREE.CylinderGeometry(0.4 * u, 0.42 * u, 0.3 * u, 32), mat(TOMATO, 0.25), bx, 0.4 * u, 0, { to: deck });
     this.button.userData.y = 0.4 * u;
-    deckText('이동', lx); deckText('내리기', bx);
+    deckText(T.signs.move, lx); deckText(T.signs.drop, bx);
     // 마우스로 잡기 쉬운 넉넉한 판정
     const grab = (r, x, y) => { const k = new THREE.Mesh(new THREE.SphereGeometry(r * u, 8, 6), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })); k.position.set(x, y * u, 0); deck.add(k); return k; };
     this.grabs = { lever: grab(0.75, lx, 0.8), button: grab(0.62, bx, 0.35) };
@@ -338,7 +359,7 @@ export class Stage {
     sign.material.emissiveMap = sign.material.map;
 
     this.#buildClaw(G, add, slab, steel, tomato, mat);
-    if (this.shell) this.#wearShell(G, deck, sign.material.map);
+    if (this.shell) this.#wearShell(G, deck, sign.material.map, { cabinet: [[T.signs.chute, winX, deckColor], [T.signs.coin, coinX, deckColor]], deck: [[T.signs.move, lx, '#ffffff'], [T.signs.drop, bx, '#ffffff']] });
     this.scene.add(G);
 
     const far = Math.max(W, h + 8) * 0.75;
@@ -351,9 +372,11 @@ export class Stage {
   /**
    * 코드로 지은 겉모양을 기계 모델로 바꿔 입힌다. 판정용 공, 스프링 케이블, 조준 실은 코드 것을 그대로 쓴다.
    * 움직이는 노드는 이름으로 찾는다(규칙: tools/blender/MACHINE.md). body·roof·panel 재질에는 설정한 색을, sign에는 간판 그림을 넣는다.
+   * 작은 글자(ink)는 한글 모양 메시라, 다른 언어면 labels({ 노드: [[글자, x, 바탕색]] })로 바꿔 단다.
    */
-  #wearShell(G, deck, signMap) {
-    const { shell, m } = this, node = (name) => shell.getObjectByName(name);
+  #wearShell(G, deck, signMap, labels) {
+    const { shell, m } = this; this.shell = null; // 한 번만 입힌다
+    const node = (name) => shell.getObjectByName(name);
     const names = ['cabinet', 'floor', 'roof', 'rails', 'bridge', 'trolley', 'lever', 'button', 'claw_body', 'claw_finger_0', 'claw_finger_1', 'claw_finger_2'], missing = names.filter((n) => !node(n));
     const size = missing.length ? null : new THREE.Box3().setFromObject(node('floor')).getSize(new THREE.Vector3());
     if (missing.length || Math.abs(size.x - m.w) > m.w * 0.03 || Math.abs(size.z - m.d) > m.d * 0.03) {
@@ -373,6 +396,7 @@ export class Stage {
       if (m.colors[o.material.name]) o.material.color.set(m.colors[o.material.name]);
       if (o.material.name === 'sign') { Object.assign(o.material, { map: signMap, emissiveMap: signMap, emissiveIntensity: 0.12 }); o.material.color.set('#fff'); o.material.emissive.set('#fff'); }
     });
+    if (lang !== 'ko') for (const [name, list] of Object.entries(labels)) node(name)?.traverse((o) => { if (o.isMesh && o.material.name === 'ink') relabel(o, list); });
     node('floor').traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.onBeforeCompile = withAim; } });
     for (const n of ['roof', 'rails', 'bridge', 'trolley']) node(n).traverse((o) => o.layers.set(ROOF));
     this.bridge = node('bridge'); this.trolley = node('trolley'); this.stick = node('lever'); this.hub = node('claw_body');
@@ -414,7 +438,22 @@ export class Stage {
     });
   }
 
-  /** 다음 프레임에 인형 메시를 새로 만든다(기계를 바꾸거나 모델이 늦게 왔을 때). */
+  /** 셰이더를 뒤에서 미리 컴파일한다. 처음 그릴 때 컴파일하면 화면이 1초 넘게 멎는다. */
+  compile(root = this.scene) { return this.renderer.compileAsync(root, this.camera, this.scene); }
+  /** 첫 장면에 쓸 것을 모두 만들어 둔다. 기계와 인형 하나의 셰이더부터 맡겨, 컴파일되는 동안 나머지 인형 모양을 만든다. */
+  async prepare(sim) {
+    const early = [this.compile(), this.compile(plushMesh(sim.dolls[0].species, this.skins))];
+    this.#sync(sim, 0);
+    await Promise.all([...early, this.compile()]);
+  }
+
+  /** 뒤늦게 GLB가 온 종만 다음 프레임에 새 모양으로 다시 만든다. */
+  changeDoll(id) {
+    for (const [n, mesh] of this.dollMeshes) if (mesh.userData.species === id) { this.scene.remove(mesh); this.dollMeshes.delete(n); }
+    dropShape(id);
+  }
+
+  /** 다음 프레임에 인형 메시를 모두 새로 만든다. */
   clearDolls() {
     for (const mesh of this.dollMeshes.values()) this.scene.remove(mesh); // geometry·material은 종끼리 나눠 쓴다
     this.dollMeshes.clear();
@@ -426,7 +465,8 @@ export class Stage {
     for (const { id, species, body } of [...sim.dolls, ...sim.tray]) {
       live.add(id);
       let mesh = this.dollMeshes.get(id);
-      if (!mesh) { mesh = plushMesh(species, this.skins); mesh.scale.setScalar(s); this.scene.add(mesh); this.dollMeshes.set(id, mesh); }
+      if (!mesh && !hasShape(species)) continue;
+      if (!mesh) { mesh = plushMesh(species, this.skins); mesh.userData.species = species.id; mesh.scale.setScalar(s); this.scene.add(mesh); this.dollMeshes.set(id, mesh); }
       put(mesh, body);
     }
     for (const [id, mesh] of this.dollMeshes) if (!live.has(id)) { this.scene.remove(mesh); this.dollMeshes.delete(id); }
@@ -518,7 +558,7 @@ export class Stage {
     if (v.top) return { min: V(-w / 2 - 0.2, 0, -d / 2 - 0.2), max: V(w / 2 + 0.2, 1.5 * s, d / 2 + 0.2), yaw: 0, pitch: Math.PI / 2 - 0.001 };
     // 기본: 기계 몸통 폭을 꽉 채우고 간판부터 유리 바닥까지. 낮은 화면에서는 간판을 덜 보이고 기계를 키운다
     const low = innerHeight < 480, min = V(-w / 2 - 0.4 * u, low ? -0.3 * u : -0.75 * u, -d / 2), max = V(w / 2 + 0.4 * u, h + (low ? 0.75 : 2.2) * u, d / 2 + 0.34 * u);
-    const base = { min, max, yaw: v.yaw, pitch: v.pitch, below: Math.max(0, 1 - Math.abs(k)) * (this.chute.deep + 0.4 * u + min.y), dip: v.dip };
+    const base = { min, max, yaw: v.yaw, pitch: v.pitch, below: Math.max(0, 1 - Math.abs(k)) * (this.chute.deep + 0.62 * u + min.y), dip: v.dip };
     if (k > 0) { // 크게: 집게를 따라간다
       const { x, z } = this.hub.position, focus = V(x * 0.75, h * 0.42, z * 0.6), half = V(w * 0.27, h * 0.4, d * 0.27);
       min.lerp(focus.clone().sub(half), k); max.lerp(focus.add(half), k);

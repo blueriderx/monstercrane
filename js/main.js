@@ -1,7 +1,9 @@
 // 화면 조립: 입력 → 시뮬레이션 → 그리기, 점수·도감·창.
 import * as audio from './audio.js';
 import { MACHINES, MONSTERS, VERSIONS, applyData, dropMonster, isRare, loadData, loadGame, parseGame } from './data.js';
+import { T, chooseLang, lang } from './lang.js';
 import { dollModels, loadDolls, loadNear } from './models.js';
+import { hasShape, plushMesh } from './plush.js';
 import { load, parseSave, store } from './save.js';
 import { Sim, initPhysics } from './sim.js';
 
@@ -10,14 +12,13 @@ const ui = $('ui'), canvas = $('view');
 /** 관리 화면이 같은 출처에서 품고 있을 때만 미리보기다. 링크로 열면 보통 게임이 된다. */
 const query = new URLSearchParams(location.search), preview = query.has('preview') && parent !== window && (() => { try { return parent.location.origin === location.origin; } catch { return false; } })();
 let game = await loadGame();
-// 주소의 ?version= → blender/ 입구 → data/game.json의 기본값. 정해질 때까지는 어느 버전이든 같은 '불 켜는 중' 화면이다
-const version = VERSIONS.find((v) => v === query.get('version')) ?? (document.documentElement.dataset.version === 'blender' ? 'blender' : game.default);
+// 주소의 ?version=(blender/ 입구도 이것을 붙여 보낸다) → data/game.json의 기본값. 정해질 때까지는 어느 버전이든 같은 '불 켜는 중' 화면이다
+const version = VERSIONS.find((v) => v === query.get('version')) ?? game.default;
 const save = preview ? { ...parseSave(null), seenHelp: true } : load(version), still = matchMedia('(prefers-reduced-motion: reduce)');
 const keep = () => { if (!preview) store(save, version); };
 let stage, reveal, sim, machine, loading = false; // loading: 모델을 받는 동안 게임 시간을 멈춘다
 
 // ── 상태 문구 ─────────────────────────────────────────
-const SAY = { filling: '인형을 채우고 있어요', ready: '레버로 자리를 잡아요', lower: '집게가 내려가요', close: '꼭 붙잡는 중', lift: '살살 올리는 중', carry: '구멍으로 옮기는 중', release: '집게를 여는 중' };
 const text = (el, v) => { if (el.textContent !== String(v)) el.textContent = v; };
 const say = (v) => text($('status'), v);
 let toastTimer;
@@ -27,45 +28,59 @@ const met = () => MONSTERS.filter((k) => save.found[k.id]).length;
 function refreshHud() {
   text($('machineName'), machine.name);
   $('machineBtn').hidden = !game.choose;
-  text($('scoreNum'), save.score.toLocaleString('ko-KR'));
+  text($('scoreNum'), save.score.toLocaleString(lang));
   text($('dexCount'), `${met()}/${MONSTERS.length}`);
-  for (const [id, key, name] of [['musicBtn', 'music', '배경음악'], ['sfxBtn', 'sfx', '효과음']]) {
+  for (const [id, key] of [['musicBtn', 'music'], ['sfxBtn', 'sfx']]) {
     $(id).setAttribute('aria-pressed', save[key]);
-    $(id).setAttribute('aria-label', name);
-    $(id).title = `${name} ${save[key] ? '끄기' : '켜기'}`;
+    $(id).setAttribute('aria-label', T[key]);
+    $(id).title = T.toggle(T[key], save[key]);
   }
   const v = stage.view;
   for (const b of $('views').querySelectorAll('[data-yaw]')) b.setAttribute('aria-pressed', !v.top && Math.abs(v.goalYaw - b.dataset.yaw) < 0.05);
   $('zoomBtn').setAttribute('aria-pressed', v.goalZoom > 0);
-  text($('insetLabel'), v.top ? '앞에서 보기' : '위에서 보기');
+  text($('insetLabel'), v.top ? T.frontView : T.topView);
 }
 
 // ── 기계 ─────────────────────────────────────────────
 /** 느린 연결에서도 움직이는 것이 보이게 받은 용량을 같이 적는다. */
-function fetching(what, bytes) { $('boot').hidden = false; text($('boot'), `${what} · ${(bytes / 1e6).toFixed(1)}MB`); }
-/** 쓸 모델을 받는다. 읽지 못한 추가 몬스터는 이번 판에서 뺀다. 받는 동안 진행을 보인다. */
+function fetching(what, bytes) { $('boot').hidden = false; $('bulbs').hidden = true; text($('bootText'), `${what} · ${(bytes / 1e6).toFixed(1)}MB`); }
+/** 받는 안내를 거둔다. 아직 첫 장면이 없으면 '불 켜는 중'으로 되돌려 빈 화면이 나오지 않게 한다. */
+function booting() { $('boot').hidden = !ui.hidden; $('bulbs').hidden = false; text($('bootText'), T.boot); }
+/** 코드 모양이 없는 추가 몬스터의 모델을 기다린다. 읽지 못한 종은 이번 판에서 빼고, 뺀 것이 있으면 true. 받는 동안 진행을 보인다. */
 async function ready(list) {
   loading = true;
-  try { for (const id of await loadDolls(list, { version, fresh: preview, progress: (n, all, bytes) => fetching(`인형 가져오는 중 ${n}/${all}`, bytes) })) { dropMonster(id); pictures.delete(id); } } finally { loading = false; $('boot').hidden = true; }
+  try { const failed = await loadDolls(list.filter((k) => k.model), { version, fresh: preview, progress: (n, all, bytes) => n < all && fetching(T.loadingDolls(n, all), bytes) }); for (const id of failed) { dropMonster(id); pictures.delete(id); } return failed.length > 0; } finally { loading = false; booting(); }
 }
+const arrived = []; // GLB가 도착해 갈아입을 차례를 기다리는 종
+/** 나머지는 코드 모양으로 먼저 놀고, 이 판에 든 종부터 뒤에서 받아 바꾼다. */
+const dressUp = (list) => loadDolls(list, { version, fresh: preview, arrived: (id) => stage.compile(plushMesh(list.find((k) => k.id === id), stage.skins)).then(() => arrived.push(id)) });
 const firstMachine = (id = game.machine) => MACHINES.find((m) => m.id === id) ?? MACHINES[0];
 let opening = 0;
 async function openMachine(next) {
-  const turn = ++opening;
-  await ready(next.species.filter((k) => k.model));
-  if (!next.species.length) throw new Error('이 기계에 넣을 몬스터 모델을 하나도 읽지 못했어요. 관리 화면에서 모델을 확인해 주세요.');
+  const turn = ++opening, late = () => turn !== opening; // 그사이 다른 기계를 골랐다
+  let filled;
+  do {
+    filled?.dispose();
+    if (!next.species.length) throw new Error('noModels');
+    filled = new Sim(next, (Math.random() * 2 ** 31) | 0);
+  } while (await ready(filled.dolls.map((k) => k.species)) && !late());
+  if (late()) return filled.dispose();
   loading = true;
-  await Promise.all([stage.setBackdrop(next.look, preview), stage.loadCabinet(next, version, preview, (n) => { if (turn === opening) fetching('기계 가져오는 중', n); }), document.fonts.load('40px "Jua"', next.sign)]);
-  if (turn !== opening) return; // 그사이 다른 기계를 골랐다
-  const filled = new Sim(next, (Math.random() * 2 ** 31) | 0);
-  await ready(filled.dolls.map((k) => k.species));
-  if (turn !== opening) return filled.dispose();
-  machine = next;
+  if (next !== machine) stage.loadCabinet(next, version, preview);
+  await Promise.all([stage.setBackdrop(next.look, preview), document.fonts.load('40px "Jua"', next.sign)]);
+  if (late()) return filled.dispose();
   sim?.dispose();
   sim = filled;
-  stage.setMachine(next);
+  if (next !== machine) stage.setMachine(next); else stage.clearDolls();
+  machine = next;
+  // 쏟아지는 첫 1.6초는 미리 돌려 두어 그만큼 빨리 놀게 한다. 움직임을 줄인 사람에게는 전부 생략한다
+  while (sim.state === 'filling' && (still.matches || sim.t < 1.6)) sim.step();
+  sim.events = sim.events.filter((e) => e.type !== 'bump'); // 밀린 부딪는 소리가 한꺼번에 나지 않게
+  await stage.prepare(sim);
+  if (late()) return;
+  loading = false;
+  dressUp(sim.dolls.map((k) => k.species));
   Object.assign(stage.view, { goalZoom: 0, goalDip: 0 });
-  if (still.matches) while (sim.state === 'filling') sim.step(); // 쏟아지는 움직임 생략
   $('toast').classList.remove('on');
   refreshHud();
 }
@@ -106,20 +121,20 @@ function showReveal() {
 function showCard({ species, from, count }, rare) {
   clearInterval(scoreTimer);
   const fresh = count === 1, stars = rare ? 3 : 1;
-  $('cardNew').className = 'tag'; $('cardNew').style.setProperty('--c', fresh ? '#d93c22' : '#6b5478'); text($('cardNew'), fresh ? '새 친구!' : `${count}마리째`);
-  $('cardElement').className = 'tag'; $('cardElement').style.setProperty('--c', species.ink); text($('cardElement'), species.element);
+  $('cardNew').className = 'tag'; $('cardNew').style.setProperty('--c', fresh ? '#d93c22' : '#6b5478'); text($('cardNew'), fresh ? T.fresh : T.nth(count));
+  $('cardElement').className = 'tag'; $('cardElement').style.setProperty('--c', species.ink); text($('cardElement'), T.elements[species.element]);
   text($('cardName'), species.name);
   $('cardStars').innerHTML = '★'.repeat(stars) + `<i>${'★'.repeat(3 - stars)}</i>`;
-  $('cardStars').setAttribute('role', 'img'); $('cardStars').setAttribute('aria-label', `별 3개 중 ${stars}개`);
+  $('cardStars').setAttribute('role', 'img'); $('cardStars').setAttribute('aria-label', T.stars(stars));
   text($('cardNote'), species.note);
-  text($('cardGain'), `+${machine.points}점`);
+  text($('cardGain'), `+${T.gain(machine.points)}`);
   $('skip').hidden = true; $('card').hidden = false;
-  $('live').textContent = `${species.name}, ${species.element} 속성${rare ? ', 드문 몬스터' : ''}. ${fresh ? '새 친구예요.' : `지금까지 ${count}마리.`} ${machine.points}점을 얻어 모두 ${from + machine.points}점.`;
+  $('live').textContent = T.live(species.name, T.elements[species.element], rare, count, machine.points, from + machine.points);
   if (fresh) audio.play('newfriend', { gain: 0.8 });
   // 점수가 올라간다
   const steps = still.matches ? 1 : 10; let k = 0;
-  const tick = () => { k++; text($('cardTotal'), Math.round(from + (machine.points * k) / steps).toLocaleString('ko-KR')); if (steps > 1) audio.play('point', { rate: 0.8 + k * 0.06, gain: 0.5 }); if (k >= steps) clearInterval(scoreTimer); };
-  text($('cardTotal'), from.toLocaleString('ko-KR'));
+  const tick = () => { k++; text($('cardTotal'), Math.round(from + (machine.points * k) / steps).toLocaleString(lang)); if (steps > 1) audio.play('point', { rate: 0.8 + k * 0.06, gain: 0.5 }); if (k >= steps) clearInterval(scoreTimer); };
+  text($('cardTotal'), from.toLocaleString(lang));
   scoreTimer = setInterval(tick, 70);
   guard = performance.now() + 450;
   $('again').focus({ preventScroll: true });
@@ -144,34 +159,40 @@ $('toDex').addEventListener('click', () => closeReveal(openDex));
 const pictures = new Map();
 /** 도감 그림은 처음 필요할 때 실제 모델로 찍어 둔다. */
 function shoot(list) {
-  const model = (k) => dollModels.get(k.id)?.parts, rest = list.filter((k) => !pictures.has(k.id) || pictures.get(k.id).model !== model(k)); // 못 받았던 모델이 나중에 오면 다시 찍는다
+  const model = (k) => dollModels.get(k.id)?.parts, rest = list.filter((k) => hasShape(k) && (!pictures.has(k.id) || pictures.get(k.id).model !== model(k))); // 못 받았던 모델이 나중에 오면 다시 찍는다
   if (rest.length) stage.portraits(320, rest, (k) => { const c = document.createElement('canvas'); c.model = model(k); pictures.set(k.id, c); return c; });
 }
-const picture = (id, size) => { const c = document.createElement('canvas'); c.width = c.height = 320; c.getContext('2d').drawImage(pictures.get(id), 0, 0, 320, 320); if (size) c.style.width = `${size}px`; return c; };
+const picture = (id, size) => { const c = document.createElement('canvas'); c.width = c.height = 320; const g = c.getContext('2d'), shot = pictures.get(id); if (shot) g.drawImage(shot, 0, 0, 320, 320); else { g.font = '400 200px "Jua"'; g.textAlign = 'center'; g.fillText('?', 160, 230); } /* 아직 받지 않은 추가 몬스터 */ if (size) c.style.width = `${size}px`; return c; };
 const make = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+/** 있는 모양으로 바로 열고, 뽑은 적 있는 종의 모델은 오는 대로 그림을 바꾼다. */
 async function openDex() {
   releaseInput();
-  await ready(MONSTERS);
+  fillDex();
+  openDialog($('dex'));
+  const lost = await loadDolls(MONSTERS.filter((k) => save.found[k.id]), { version, fresh: preview, arrived: (id) => { arrived.push(id); if ($('dex').open) fillDex(); } });
+  for (const id of lost) dropMonster(id);
+  if (lost.length) { fillDex(); refreshHud(); }
+}
+function fillDex() {
   shoot(MONSTERS);
   $('dexList').replaceChildren(...MONSTERS.map((k) => {
-    const n = save.found[k.id], tags = [make('span', { className: 'tag', textContent: k.element, style: `--c:${k.ink}` })];
-    if (isRare(k)) tags.push(' ', make('span', { className: 'tag rare', textContent: '드묾' }));
+    const n = save.found[k.id], tags = [make('span', { className: 'tag', textContent: T.elements[k.element], style: `--c:${k.ink}` })];
+    if (isRare(k)) tags.push(' ', make('span', { className: 'tag rare', textContent: T.rare }));
     const pic = picture(k.id); pic.setAttribute('aria-hidden', 'true');
-    return make('li', { className: n ? '' : 'no' }, pic, make('b', { textContent: n ? k.name : '아직 못 만남' }), ...tags, make('p', { textContent: n ? `${k.note} (${n}마리)` : '' }));
+    return make('li', { className: n ? '' : 'no' }, pic, make('b', { textContent: n ? k.name : T.unmet }), ...tags, make('p', { textContent: n ? `${k.note} ${T.caught(n)}` : '' }));
   }));
-  text($('dexSum'), `${MONSTERS.length}종 가운데 ${met()}종을 뽑았어요.`);
-  openDialog($('dex'));
+  text($('dexSum'), T.dexSum(MONSTERS.length, met()));
 }
 const POSTER = ['kkubeok', 'tteukkeum', 'kkongbeom']; // 기계마다 가격표에 붙는 인형
 async function openMachines() {
   const several = MACHINES.filter((m) => m.species.length).length > 1; // 하나뿐이면 다른 버전 링크만 남는다
-  $('priceList').hidden = !several; text($('machinesTitle'), several ? '어떤 기계에서 뽑을까요?' : '다른 인형으로 할까요?');
+  $('priceList').hidden = !several; text($('machinesTitle'), several ? T.machines : T.versions);
   const faces = MACHINES.map((m, i) => m.species.find((k) => k.id === POSTER[i]) ?? m.species[0]).filter(Boolean);
   await ready(faces);
   shoot(faces);
   $('priceList').replaceChildren(...MACHINES.filter((m) => m.species.length).map((m) => {
     const b = make('button', { type: 'button' }, make('span', { className: 'pic' }, picture((faces.find((k) => k.id === POSTER[MACHINES.indexOf(m)] && m.species.includes(k)) ?? m.species[0]).id, Math.max(40, Math.min(86, 62 * m.s)))),
-      make('span', {}, make('strong', { textContent: m.name }), make('small', { textContent: `${m.count}마리가 들어 있어요` })), make('em', { textContent: `${m.points}점` }));
+      make('span', {}, make('strong', { textContent: m.name }), make('small', { textContent: T.inside(m.count) })), make('em', { textContent: T.gain(m.points) }));
     b.setAttribute('aria-pressed', m === machine);
     b.addEventListener('click', () => { $('machines').close(); if (m !== machine) openMachine(m).catch(broken); });
     return b;
@@ -181,9 +202,10 @@ async function openMachines() {
 function openDialog(d) { releaseInput(); d.showModal(); }
 for (const b of document.querySelectorAll('[data-close]')) b.addEventListener('click', () => b.closest('dialog').close());
 $('help').addEventListener('close', () => { save.seenHelp = true; keep(); });
+for (const b of $('langs').children) { b.setAttribute('aria-pressed', b.lang === lang); b.addEventListener('click', () => { if (b.lang !== lang) chooseLang(b.lang); }); }
 $('dexBtn').addEventListener('click', openDex);
 $('helpBtn').addEventListener('click', () => openDialog($('help')));
-$('machineBtn').addEventListener('click', () => { if (['ready', 'filling'].includes(sim.state)) openMachines(); else toast('이번 판이 끝나면 바꿀 수 있어요'); });
+$('machineBtn').addEventListener('click', () => { if (['ready', 'filling'].includes(sim.state)) openMachines(); else toast(T.busy); });
 
 for (const [id, key, set] of [['musicBtn', 'music', audio.setMusic], ['sfxBtn', 'sfx', audio.setSfx]]) {
   set(save[key]);
@@ -272,7 +294,7 @@ function handle(e) {
   const near = 0.55 + 0.45 * Math.min(1, (e.power ?? 0) / 9);
   switch (e.type) {
     case 'state':
-      say(SAY[e.state]);
+      say(T.state[e.state]);
       if (e.state === 'close') audio.play('close');
       // 들고 와서 놓는 순간 인형 나오는 곳까지 내려다본다
       if (e.state === 'release') stage.view.goalDip = sim.held() && !still.matches ? 1 : 0;
@@ -280,16 +302,18 @@ function handle(e) {
       break;
     case 'touch': audio.play('touch', { gain: 0.9 }); break;
     case 'bump': audio.play('bump', { gain: Math.min(1, e.power / 10) ** 1.4 * 0.8, rate: 1.5 - near * 0.6, limit: 4 }); break;
-    case 'held': say('잡았다! 떨어지지 마라'); audio.play('held'); break;
-    case 'slip': say('앗, 미끄러졌다'); audio.play('slip'); break;
+    case 'held': say(T.held); audio.play('held'); break;
+    case 'slip': say(T.slip); audio.play('slip'); break;
     case 'win': audio.play('chute'); award(e.species); break;
-    case 'result': if (!e.wins) toast(e.lifted ? '들었는데 놓쳤어요. 몸통 한가운데를 더 노려 봐요' : '빈손이에요. 빨간 동그라미를 인형 가운데에 맞춰 봐요'); break;
-    case 'refill': toast('다 뽑았어요! 새 인형을 채울게요'); loadDolls(sim.dolls.map((k) => k.species), { version }).then(() => stage.clearDolls()); break; // 처음 나온 종은 모델이 오면 바꿔 그린다
+    case 'result': if (!e.wins) toast(e.lifted ? T.lost : T.empty); break;
+    case 'refill': toast(T.refill);
+      if (sim.dolls.every((k) => hasShape(k.species))) dressUp(sim.dolls.map((k) => k.species)); else openMachine(machine).catch(broken); // 모델부터 받아야 하는 종이 섞였으면 새로 채운다
+      break;
   }
 }
 
 const rectOf = (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; };
-let then = 0, sized = '';
+let then = 0, sized = '', nextDress = 0;
 function layout() {
   const key = `${innerWidth}x${innerHeight}`;
   if (key !== sized) { sized = key; stage.layout = null; }
@@ -318,8 +342,11 @@ function tick(now) {
     for (const e of sim.events.splice(0)) handle(e);
     if (queue.length && (wait -= dt) <= 0) showReveal();
   }
+  // 뒤에서 받은 모양으로 갈아입힌다. 기계는 집게가 쉴 때 한 번에, 인형은 한 프레임에 한 종씩
+  if (!loading && stage.shell && (sim.state === 'filling' || (sim.state === 'ready' && !sim.timing))) stage.setMachine(machine);
+  else if (arrived.length && now > nextDress) { stage.changeDoll(arrived.shift()); nextDress = now + 120; }
   const { state, timeLeft, timing } = sim, sec = Math.ceil(timeLeft);
-  text($('left'), `${sim.dolls.length}마리`);
+  text($('left'), T.left(sim.dolls.length));
   text($('time'), state === 'ready' ? sec : machine.turnSeconds);
   $('drop').style.setProperty('--left', state === 'ready' ? (timeLeft / machine.turnSeconds).toFixed(3) : 0);
   $('drop').setAttribute('aria-disabled', state !== 'ready');
@@ -335,41 +362,44 @@ function tick(now) {
 // ── 관리 화면 미리보기 ─────────────────────────────────
 /** 부모 창이 보낸 값으로 게임을 다시 연다. 첫 값을 받을 때까지 기다린다. */
 function firstPreview() {
-  $('boot').textContent = '미리보기 값을 기다리는 중';
+  text($('bootText'), T.waiting);
   return new Promise((done) => {
     addEventListener('message', async ({ source, origin, data }) => {
       if (source !== parent || origin !== location.origin || data?.type !== 'monstercrane-preview') return;
       try {
-        applyData(data, { version, preview: true });
+        applyData(data, { version, preview: true, lang });
         game = parseGame(data.game).value ?? game;
         if ($('result').open) { clearInterval(scoreTimer); reveal.close(); $('result').close(); }
         document.querySelectorAll('dialog[open]').forEach((d) => d.close());
         queue.length = 0; pictures.clear();
         await openMachine(firstMachine(data.machineId));
         done();
-      } catch (e) { loading = false; console.warn(e); $('boot').hidden = false; $('boot').textContent = e.message; }
+      } catch (e) { loading = false; console.warn(e); $('boot').hidden = false; $('bootText').textContent = T.errors[e.message] ?? e.message; }
     });
     parent.postMessage({ type: 'monstercrane-ready' }, location.origin);
   });
 }
 
 // ── 시작 ─────────────────────────────────────────────
-const broken = (e) => { console.warn(e); fail(/[가-힣]/.test(e.message) ? e.message : '필요한 파일을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 열어 주세요.'); };
+const broken = (e) => { console.warn(e); fail(T.errors[e.message] ?? T.errors.files); }; // 우리가 던진 오류의 message는 lang.js errors의 키다
 function fail(message) { $('boot').hidden = true; ui.hidden = true; $('fail').hidden = false; $('failText').textContent = message; }
 $('retry').addEventListener('click', () => location.reload());
-canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); fail('그래픽 연결이 끊겼어요. 다시 열면 점수와 도감은 그대로 있어요.'); });
+canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); fail(T.errors.graphics); });
 
 try {
-  const [{ Stage }, { Reveal }] = await Promise.all([import('./scene.js'), import('./reveal.js'), preview ? null : loadData({ version }), initPhysics(), document.fonts.load('40px "Jua"', '몬스터')]);
-  try { stage = new Stage(canvas); } catch (e) { console.warn(e); throw new Error('이 브라우저에서 3D 화면(WebGL)을 쓸 수 없어요. 하드웨어 가속을 켜거나 다른 브라우저로 열어 주세요.'); }
+  const rest = Promise.all([preview ? null : loadData({ version, lang }), initPhysics(), document.fonts.load('40px "Jua"', T.title)]);
+  const [{ Stage }, { Reveal }] = await Promise.all([import('./scene.js'), import('./reveal.js')]);
+  try { stage = new Stage(canvas); } catch (e) { console.warn(e); throw new Error('webgl'); }
   reveal = new Reveal(stage);
-  $('otherVersion').href = `./?version=${version === 'blender' ? 'code' : 'blender'}`;
-  text($('otherVersion'), version === 'blender' ? '처음 버전 인형으로 하기' : 'Blender로 만든 인형으로 하기');
+  await rest; // 그동안 그래픽 준비를 먼저 해 둔다
+  $('otherVersion').href = `./?version=${version === 'blender' ? 'code' : 'blender'}${query.has('lang') ? `&lang=${lang}` : ''}`;
+  text($('otherVersion'), version === 'blender' ? T.toCode : T.toBlender);
   if (preview) await firstPreview();
   else await openMachine(firstMachine());
   ui.hidden = false;
-  $('boot').hidden = true;
-  stage.layout = null;
+  booting();
+  const watch = new ResizeObserver(() => { stage.layout = null; }); // 글이 들어와 윗줄 높이가 바뀌면 작은 창 자리도 다시 잰다
+  for (const id of ['state', 'score', 'tools']) watch.observe($(id));
   if (!save.seenHelp) openDialog($('help'));
   requestAnimationFrame(tick);
 } catch (e) {

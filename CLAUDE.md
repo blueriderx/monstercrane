@@ -18,19 +18,32 @@ node test/sim.mjs rules                         # 불변 조건과 데이터 검
 - 이름·속성·설명·등장 비중·기계·배경은 JSON에만 있다. 기본 몬스터의 **모양과 충돌체**는 `js/dolls.js`에 있다.
 - `MACHINES`의 각 기계에는 `species`(나올 몬스터), `look`(배경), `turnSeconds`가 붙어 있다. `new Sim(machine, seed)`는 이것만 본다.
 - `data/game.json`: 기본 버전 `default`, 처음 열 기계 `machine`, 플레이어의 "기계 바꾸기" 허용 `choose`(지금 false: 단추와 고르기 창이 없다). 파일이 없거나 깨지면 `code`, `mid`, `false`.
-- 버전은 주소의 `?version=code|blender` → `blender/` 입구 → `default` 순서로 `main.js` 첫머리에서 한 번 정한다. 미리보기도 같은 주소 값을 쓴다.
+- 버전은 주소의 `?version=code|blender` → `default` 순서로 `main.js` 첫머리에서 한 번 정한다. 미리보기도 같은 주소 값을 쓴다.
+- `machines[].kinds`: 한 판에 넣는 종류 수(기본 9). 판마다 `sim.js`의 `#choose`가 비중대로 골라, 여러 판을 하면 20종이 고르게 나온다. 희귀 비중은 종류 수와 상관없이 그대로다.
 - `parse*`는 서버와 관리 화면도 쓴다. DOM·three·파일 접근을 넣지 않는다.
 - 숫자 범위는 `LIMITS` 한 곳. 게임·관리 화면 입력칸·테스트가 같이 쓴다.
 
+## 두 언어
+- 화면과 3D 글자는 모두 `js/lang.js`의 `TEXT{ko,en}`에 있다. `index.html`은 `data-t`(글자)·`data-label`(aria-label) 키만 적는다. 몬스터·기계 이름은 `data/*.json`의 `en` 칸.
+- 언어는 `?lang=ko|en` → 저장값 `monstercrane.lang` → 브라우저 첫 언어(ko면 한국어, 그 밖은 영어) 순서로 한 번 정하고, 바꾸면 새로고침한다.
+- Blender 기계는 한국어 글자가 모델에 들어 있다. 영어일 때는 `scene.js`의 `relabel`이 그 메시를 숨기고 판으로 덮는다.
+
+## 처음 불러오는 순서
+- 코드 모양으로 먼저 시작하고, 놀 수 있게 된 뒤 `dressUp`이 이 판에 든 종의 GLB만 받는다. 인형은 0.12초에 한 종씩, 기계는 채우는 중이나 조준 전에 한 번에 바뀐다. 코드 모양이 없는 추가 몬스터만 `ready`로 먼저 기다린다.
+- `js/`나 `lib/`의 import를 바꾸면 `index.html`의 `modulepreload` 목록도 맞춘다. 빠지면 파일을 차례로 받아 느려진다. `node test/sim.mjs rules`가 어긋난 줄을 알려 준다.
+- 새 `models/dolls/<id>.glb`를 넣으면 `js/dolls.js`의 `NO_MODEL`에서 그 id를 뺀다. 남아 있으면 게임이 그 모델을 받지 않는다. 이것도 `rules`가 알린다.
+- 셰이더는 `stage.compile`로 그리기 전에 뒤에서 컴파일한다. 작은 창의 `insetTarget`은 화면과 색 형식이 같아야 한다. 다르면 셰이더가 두 벌이 된다.
+- `lib/rapier/rapier.mjs`는 원본에서 wasm을 `rapier.wasm`으로 떼어 낸 것이다(파일 머리 주석). 판올림할 때 다시 떼어 낸다.
+
 ## 인형 모양을 바꿔 끼우는 곳
 `js/plush.js`의 `plushMesh(species, skins, close)` **하나**다. `js/models.js`의 `dollModels`에 그 종의 GLB가 있으면 GLB, 없으면 `dolls.js` 모양을 쓴다.
-- `main.js`의 `ready(목록)`이 필요한 GLB를 미리 받는다. 추가 몬스터가 실패하면 그 종만 빠지고, blender 버전의 기본 몬스터가 실패하면 코드 모양으로 남는다.
+- 추가 몬스터가 실패하면 그 종만 빠지고, blender 버전의 기본 몬스터가 실패하면 코드 모양으로 남는다.
 - GLB에 정점 속성 `_FUR`(0~1)가 있으면 그 값이 털 길이다. 0인 삼각형에는 털 껍질을 만들지 않는다. 메시 하나·재질 하나면 인형당 그리기 2회(바탕 + 털).
 - `_FUR`가 없으면 재질 이름이 `fur`인 곳에만 심는다. 그런 이름도 없고 `fur: true`면 전체에 심는다(눈까지 덮으니 재질을 나누는 편이 좋다).
 - 확대용 `models/dolls/<id>_near.glb`는 가챠에서만 쓴다. `award`가 뽑은 순간 `loadNear`로 받기 시작하고, `reveal.js`는 기다리지 않고 기계용으로 시작해 오면 바꿔 낀 뒤 닫을 때 버린다. 파일이 없으면 기계용 그대로. 도감 목록은 기계용으로 찍는다.
-- GLB는 모두 `loadGlb`를 거친다. 한꺼번에 5개까지, 404가 아닌 실패는 두 번 더. 그래도 못 받은 인형은 코드 모양으로 두고 기계를 바꾸거나 도감을 열 때 다시 받는다. 404만 "없음"으로 기억한다.
+- GLB는 모두 `loadGlb`를 거친다. 한꺼번에 5개까지, 404가 아닌 실패는 두 번 더. 그래도 못 받은 인형은 코드 모양으로 두고 다음에 필요할 때 다시 받는다. 도감은 뽑은 적 있는 종만 받는다. 404만 "없음"으로 기억한다.
 - 기계는 `scene.js`의 `#wearShell`이 바꿔 입힌다. `machines.json`의 `model`이 null이면 버전에 맞춤, `"code"`면 항상 코드 기계, 경로면 그 GLB다. 코드로 기계를 다 지은 뒤 GLB의 노드를 이름으로 찾아 레버·단추·집게로 쓰고, 판정용 공과 스프링 케이블은 코드 것을 남긴다. 노드가 빠지거나 바닥 크기가 다르면 코드 기계로 남는다. 위에서 볼 때 가리는 부품은 GLB의 `roof` 노드에 있어야 한다.
-- `blender/index.html`은 `index.html`을 가져와 `data-version="blender"`만 붙인 입구다. 화면을 고칠 때는 `index.html`만 고친다. 점수·도감은 버전마다 따로 저장한다.
+- `blender/index.html`은 `../?version=blender`로 보내는 입구다. 화면은 `index.html` 하나다. 점수·도감은 버전마다 따로 저장한다.
 - 코드 버전은 GLB를 쓰는 항목이 없으면 `GLTFLoader`도 받지 않는다.
 
 ## 몬스터 추가

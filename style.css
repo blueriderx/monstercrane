@@ -1,4 +1,4 @@
-@font-face { font-family: "Jua"; src: url("lib/font/Jua.woff2") format("woff2"); font-display: block; }
+@font-face { font-family: "Jua"; src: url("lib/font/Jua.woff2") format("woff2"); font-display: swap; }
 :root {
   --lemon: #ffcf26; --tomato: #d93c22; --grape: #3a1b4d; --teal: #17726d; --mint: #cdeee6; --paper: #ffffff;
   --display: "Jua", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
@@ -28,7 +28,7 @@ button:focus-visible, #joy:focus-visible { outline: 4px solid var(--grape); outl
 
 #state { grid-area: state; display: flex; align-items: center; gap: 12px; background: var(--paper); border-radius: 12px; padding: 4px 14px 4px 4px; box-shadow: 0 3px 2px rgb(38 40 60 / .3); rotate: -.6deg; min-width: 0; align-self: start; }
 #state div { min-width: 0; }
-#machineBtn { flex: none; min-width: 64px; min-height: 56px; padding: 4px 8px; background: var(--lemon); border-radius: 9px; font: 400 15px/1.15 var(--display); }
+#machineBtn { white-space: pre-line; flex: none; min-width: 64px; min-height: 56px; padding: 4px 8px; background: var(--lemon); border-radius: 9px; font: 400 15px/1.15 var(--display); }
 #machineBtn[hidden] + div { padding: 6px 0 6px 12px; }
 #machineName { font: 400 20px/1.2 var(--display); }
 #left { font-size: 14px; white-space: nowrap; }
@@ -60,7 +60,7 @@ button:focus-visible, #joy:focus-visible { outline: 4px solid var(--grape); outl
 
 #drop { grid-area: drop; justify-self: end; align-self: end; width: 148px; aspect-ratio: 1; border-radius: 50%; color: #fff; display: grid; place-content: center; gap: 5px; position: relative; isolation: isolate; box-shadow: 0 7px 0 #95230f, 0 10px 4px 5px rgb(38 40 60 / .32); background: conic-gradient(var(--lemon) calc(var(--left, 1) * 360deg), #fff 0); translate: 0 -7px; transition: translate .08s, box-shadow .08s; }
 #drop::before { content: ""; position: absolute; inset: 9px; border-radius: 50%; background: var(--tomato); z-index: -1; }
-#drop span { font: 400 33px/1 var(--display); }
+#drop > span { font: 400 33px/1 var(--display); }
 #drop small { font: 400 18px/1 var(--display); font-variant-numeric: tabular-nums; }
 #drop:active, #drop.down { translate: 0 -1px; box-shadow: 0 1px 0 #95230f, 0 4px 3px 5px rgb(38 40 60 / .3); }
 #drop[aria-disabled="true"]::before { background: #a4564a; }
@@ -93,7 +93,7 @@ kbd { font: 700 15px/1 inherit; font-family: inherit; text-align: center; backgr
   #insetLabel { inset: auto 0 -24px; height: 24px; font-size: 13px; }
   #joy { display: block; align-self: end; }
   #drop { width: 116px; }
-  #drop span { font-size: 26px; }
+  #drop > span { font-size: 26px; }
   #views { width: 100%; max-width: 300px; justify-self: center; grid-template-columns: repeat(4, 1fr); padding: 3px; }
   #views button { font-size: 15px; padding: 0; min-height: 40px; }
   #keys { display: none; }
@@ -106,7 +106,7 @@ kbd { font: 700 15px/1 inherit; font-family: inherit; text-align: center; backgr
   #state { flex: 1; }
   #box { margin: 0 -2px -12px; }
   #joy, #drop { width: 19vw; max-width: 146px; z-index: 1; } #drop { justify-self: end; } /* 기계와 같은 비율로 줄어 나오는 곳을 가리지 않는다 */
-  #drop span { font-size: 31px; }
+  #drop > span { font-size: 31px; }
   #views { width: 78px; grid-template-columns: 1fr; align-self: start; justify-self: start; } #views button { min-height: 44px; }
   #inset { justify-self: end; align-self: start; width: 100%; height: 88px; }
 }
@@ -130,7 +130,7 @@ kbd { font: 700 15px/1 inherit; font-family: inherit; text-align: center; backgr
   #tools { flex-wrap: wrap; gap: 6px; align-content: start; justify-self: end; width: 140px; } #dexBtn { flex: 1 0 84px; font-size: 15px; } #tools .icon { flex: 1 0 40px; } #helpBtn { order: -1; flex: 0 0 44px !important; }
   #inset { width: 118px; height: 100px; border-width: 4px; border-bottom-width: 22px; }
   #insetLabel { inset: auto 0 -22px; height: 22px; font-size: 13px; }
-  #joy { display: block; width: 114px; align-self: end; } #drop { width: 110px; } #drop span { font-size: 25px; } #drop small { font-size: 16px; }
+  #joy { display: block; width: 114px; align-self: end; } #drop { width: 110px; } #drop > span { font-size: 25px; } #drop small { font-size: 16px; }
   #views { width: 118px; align-self: start; } #views button { font-size: 14px; padding: 0; min-height: 41px; }
   #keys { display: none; }
   #toast { font-size: 18px; padding: 9px 16px; }
@@ -155,6 +155,9 @@ dialog h2 { font: 400 34px/1.15 var(--display); }
 #help li b { display: block; font: 400 20px/1.25 var(--display); }
 #help li::before { content: counter(n); position: absolute; left: 0; top: 0; width: 36px; height: 36px; display: grid; place-items: center; background: var(--grape); color: #fff; font: 400 20px/1 var(--display); border-radius: 50% 46% 52% 44%; }
 #help .go { width: 100%; }
+#langs { margin-top: 10px; text-align: center; font-size: 15px; }
+#langs button { min-height: 44px; padding: 0 10px; color: var(--teal); text-decoration: underline; }
+#langs [aria-pressed="true"] { color: inherit; font-weight: 700; text-decoration: none; }
 
 /* 가격표 */
 #machines { width: min(94vw, 520px); }
@@ -222,9 +225,14 @@ body:has(#result[open]) #ui { visibility: hidden; }
 @media (max-width: 480px) { dialog { padding: 24px 20px 20px; } #dexList { grid-template-columns: repeat(2, 1fr); padding: 4px 12px 14px; gap: 8px; } #priceList button { grid-template-columns: 78px 1fr auto; gap: 8px; } #dex { padding: 0; } }
 
 #boot, #fail { position: fixed; inset: 0; margin: auto; height: max-content; width: max-content; max-width: 88vw; background: #fff; padding: 18px 26px; border-radius: 10px; font: 400 22px/1.3 var(--display); text-align: center; }
+#bootText { min-height: 1.3em; } /* lang.js가 글자를 넣기 전에도 전구부터 보인다 */
+/* 전구 열 개: 받은 만큼 켜지고, 꺼진 것은 깜빡인다 */
+#bulbs { display: block; width: 200px; height: 14px; margin: 12px auto 2px; background: linear-gradient(var(--lemon) 0 0) 0 0 / calc(var(--on, 0) * 20px) 100% no-repeat #dccfe3; mask: radial-gradient(circle at 10px 7px, #000 6px, #0000 6.5px) 0 0 / 20px 14px; position: relative; }
+#bulbs::after { content: ""; position: absolute; inset: 0 0 0 calc(var(--on, 0) * 20px); background: var(--lemon); animation: blink 1s ease-in-out infinite alternate; }
 #fail p { font: 500 16px/1.5 system-ui, sans-serif; margin: 8px 0 14px; }
 #retry { min-height: 48px; padding: 0 22px; border-radius: 10px; background: var(--lemon); }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } #card { animation: fade .3s; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } #bulbs::after { animation: none; opacity: 0; } #card { animation: fade .3s; } }
 @media (prefers-reduced-motion: no-preference) { #card { animation: stick .32s cubic-bezier(.2, 1.5, .5, 1); } }
+@keyframes blink { from { opacity: 0; } to { opacity: .8; } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes stick { from { opacity: 0; transform: scale(1.12) rotate(2deg); } }

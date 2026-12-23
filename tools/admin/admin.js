@@ -10,7 +10,7 @@ const $ = (id) => document.getElementById(id);
 const FILES = ['game', 'monsters', 'machines', 'backdrops'];
 const LABEL = { game: '게임', monsters: '몬스터', machines: '기계', backdrops: '배경' };
 const GAME_DEFAULT = { version: 1, default: 'code' }; // data/game.json 이 없을 때(옛 저장 기록 포함)
-const S = { staged: new Map(), blobs: new Map(), machineInfo: {}, version: 'code', saved: {}, versions: {}, draft: {}, files: {}, sel: {}, tab: 'game', stage: 'model', bthumbs: new Map(), sizes: {}, errors: {}, pendingDelete: [], scenes: new Map(), info: {}, thumbs: new Map(), shape: -1, overlay: true, trial: null, flow: {} };
+const S = { staged: new Map(), blobs: new Map(), machineInfo: {}, version: 'code', saved: {}, versions: {}, draft: {}, files: {}, sel: {}, tab: 'game', lang: 'ko', stage: 'model', bthumbs: new Map(), sizes: {}, errors: {}, pendingDelete: [], scenes: new Map(), info: {}, thumbs: new Map(), shape: -1, overlay: true, trial: null, flow: {} };
 const clone = (v) => structuredClone(v);
 const r3 = (x) => Math.round(x * 1000) / 1000;
 
@@ -156,6 +156,17 @@ function field(file, id, key, label, control, hint) {
     h(ctl.matches?.('input,select,textarea') ? 'label' : 'span', { class: 'label', htmlFor: ctl.id || null }, label),
     control, hint && h('p', { class: 'hint' }, hint), h('p', { class: 'err', id: err, 'aria-live': 'polite' }));
 }
+
+/** 영어 칸: obj.en[key]. 비우면 그 키를, 다 비면 en 자체를 지워 데이터에 빈 값이 남지 않게. */
+function enText(obj, key, max, multi = false) {
+  return h(multi ? 'textarea' : 'input', { id: nextId(), type: multi ? null : 'text', lang: 'en', spellcheck: 'true', value: obj.en?.[key] ?? '', maxlength: max * 2, oninput: (e) => {
+    const v = e.target.value;
+    if (v.trim()) (obj.en ??= {})[key] = v;
+    else if (obj.en) { delete obj.en[key]; if (!Object.keys(obj.en).length) delete obj.en; }
+    changed();
+  } });
+}
+const enMax = (key) => LIMITS.en?.[key] ?? LIMITS.text[key] * 2; // 영어 길이 한계는 data.js 가 정하면 그것을
 
 function text(obj, key, max, multi = false, after = () => changed()) {
   return h(multi ? 'textarea' : 'input', { id: nextId(), type: multi ? null : 'text', value: obj[key] ?? '', maxlength: max * 2, oninput: (e) => { obj[key] = e.target.value; after(); } });
@@ -394,6 +405,8 @@ function monsterEditor(m) {
       field(F, m.id, 'name', '이름', text(m, 'name', LIMITS.text.name, false, () => { changed(); $('editCol').querySelector('.editHead h2').textContent = m.name || '(이름 없음)'; }), `${LIMITS.text.name}자까지`),
       field(F, m.id, 'element', '속성', element),
       field(F, m.id, 'note', '도감 설명', text(m, 'note', LIMITS.text.note, true), `${LIMITS.text.note}자까지. 비워 둬도 돼요.`),
+      field(F, m.id, 'en.name', '영어 이름', enText(m, 'name', enMax('name')), '외국어 사용자에게 보여요. 비워 두면 한국어 이름이 나와요.'),
+      field(F, m.id, 'en.note', '영어 설명', enText(m, 'note', enMax('note'), true), '비워 두면 한국어 설명이 나와요.'),
       field(F, m.id, 'enabled', '기계에 넣기', check1(m, 'enabled', '켜기', () => { oddsBox.replaceChildren(odds(m)); changed(); })),
       field(F, m.id, 'versions', '나오는 게임', versions, '두 버전에 모두 나오게 하려면 둘 다 켜 두세요.')),
     h('div', { class: 'block' }, h('h3', {}, '얼마나 자주 나오나'),
@@ -602,19 +615,21 @@ function renderStage() {
   for (const b of $('stageSwitch').querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.stage === S.stage);
   $('viewer').hidden = !model;
   $('game').hidden = model;
-  $('versionSwitch').hidden = model;
+  $('versionSwitch').hidden = $('langSwitch').hidden = model;
+  for (const b of $('langSwitch').querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.lang === S.lang);
   for (const b of $('versionSwitch').querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.version === S.version);
   const sel = find('monsters', S.sel.monsters), hidden = S.tab === 'monsters' && sel?.versions && !sel.versions.includes(S.version);
   $('stageHint').textContent = model ? '끌거나 화살표 키로 돌려 보기 · 휠로 당기기'
     : S.tab === 'monsters' ? `저장 전 값으로, 모든 기계에 이 몬스터만 넣었어요.${hidden ? ` 이 몬스터는 ${S.version === 'code' ? '코드' : 'Blender'} 버전에는 안 나오게 해 뒀지만 여기서는 보여 줘요.` : ''}`
     : S.tab === 'game' ? '위 단추는 미리보기만 바꿔요. 게임에 쓸 버전은 왼쪽 "게임에 쓰기"로 정하고 저장해요.'
     : '저장 전 값으로 띄운 실제 게임이에요. 바꾸면 곧 다시 그려요.';
-  const src = `/?preview=1&version=${S.version}`;
+  const src = `/?preview=1&version=${S.version}&lang=${S.lang}`; // lang 은 미리보기에서만, 저장하지 않는다
   if (!model && $('game').getAttribute('src') !== src) { gameReady = false; $('game').src = src; }
   if (model) { const m = find('monsters', S.sel.monsters); if (m) showMonster(m); } else { $('stageMsg').hidden = true; schedulePreview(); }
 }
 for (const b of $('stageSwitch').querySelectorAll('button')) b.addEventListener('click', () => { S.stage = b.dataset.stage; renderStage(); });
 for (const b of $('versionSwitch').querySelectorAll('button')) b.addEventListener('click', () => { S.version = b.dataset.version; renderStage(); });
+for (const b of $('langSwitch').querySelectorAll('button')) b.addEventListener('click', () => { S.lang = b.dataset.lang; renderStage(); });
 
 // ── 집기 시험 ───────────────────────────────────────
 function trialBlock(mode, id, lead) {
@@ -670,9 +685,9 @@ function machineEditor(mc) {
   const F = 'machines', L = LIMITS.machine, root = S.draft.machines;
   const looks = h('select', { id: nextId(), onchange: (e) => { mc.backdrop = e.target.value; changed(); } }, items('backdrops').map((b) => h('option', { value: b.id, selected: mc.backdrop === b.id }, b.name)));
   const pickBox = h('div', { class: 'checks', hidden: !mc.monsters }, items('monsters').map((k) => h('label', { class: 'check' },
-    h('input', { type: 'checkbox', checked: !!mc.monsters?.includes(k.id), onchange: (e) => { const set = new Set(mc.monsters ?? []); e.target.checked ? set.add(k.id) : set.delete(k.id); mc.monsters = [...set]; changed(); } }), k.name)));
+    h('input', { type: 'checkbox', checked: !!mc.monsters?.includes(k.id), onchange: (e) => { const set = new Set(mc.monsters ?? []); e.target.checked ? set.add(k.id) : set.delete(k.id); mc.monsters = [...set]; paintKinds(); changed(); } }), k.name)));
   const who = h('div', {}, h('div', { class: 'checks', role: 'radiogroup', 'aria-label': '나올 몬스터' },
-    ...[['all', '켜진 몬스터 전부'], ['pick', '골라서']].map(([v, label]) => h('label', { class: 'check' }, h('input', { type: 'radio', name: 'who', value: v, checked: (v === 'pick') === !!mc.monsters, onchange: () => { mc.monsters = v === 'pick' ? items('monsters').filter((k) => k.enabled !== false).map((k) => k.id) : null; pickBox.hidden = v !== 'pick'; pickBox.querySelectorAll('input').forEach((i, n) => { i.checked = !!mc.monsters?.includes(items('monsters')[n].id); }); changed(); } }), label))), pickBox);
+    ...[['all', '켜진 몬스터 전부'], ['pick', '골라서']].map(([v, label]) => h('label', { class: 'check' }, h('input', { type: 'radio', name: 'who', value: v, checked: (v === 'pick') === !!mc.monsters, onchange: () => { mc.monsters = v === 'pick' ? items('monsters').filter((k) => k.enabled !== false).map((k) => k.id) : null; pickBox.hidden = v !== 'pick'; pickBox.querySelectorAll('input').forEach((i, n) => { i.checked = !!mc.monsters?.includes(items('monsters')[n].id); }); paintKinds(); changed(); } }), label))), pickBox);
   const models = [...new Set([...(S.files.machine ?? []), ...S.staged.keys()].filter((f) => f.startsWith('models/machine/')).concat(mc.model && mc.model !== 'code' ? [mc.model] : []))];
   learnMachine(mc.model);
   const modelSel = h('select', { id: nextId(), onchange: async (e) => { mc.model = e.target.value || null; changed(); await learnMachine(mc.model); } },
@@ -686,12 +701,22 @@ function machineEditor(mc) {
   const countBox = sliderField(F, mc.id, mc, 'count', '인형 수', { ...L.count, max: room() }, countHint);
   const paintRoom = () => { const most = room(); countHint.textContent = `이 크기에는 ${most}마리까지 들어가요. 많으면 상자가 가득 차 위에 드러난 인형이 늘지만, 휴대폰에서는 느려질 수 있어요.`; countBox.querySelectorAll('input').forEach((i) => { i.max = most; }); };
   const afterSize = () => { paintRoom(); changed(); };
+  // 한 판에 들어가는 종류 수(kinds, 기본 9). 고른 몬스터가 더 적으면 그만큼만
+  const kindsHint = h('span', {});
+  const paintKinds = () => {
+    const pool = (mc.monsters ?? items('monsters').filter((k) => k.enabled !== false).map((k) => k.id)).length, want = mc.kinds ?? 9;
+    kindsHint.textContent = `판마다 다른 종류가 골라져 들어가서, 여러 판 하면 모두 모을 수 있어요. 적을수록 처음에 빨리 열려요(받을 모델이 적어요).${pool < want ? ` 지금 나올 몬스터가 ${pool}종이라 ${pool}종만 들어가요.` : ''}`;
+  };
+  const kindsBox = sliderField(F, mc.id, mc, 'kinds', '한 번에 들어가는 종류', { ...(LIMITS.kinds ?? { min: 1, max: 20, step: 1 }), def: 9 }, kindsHint, () => { paintKinds(); changed(); });
+  paintKinds();
   paintRoom();
   return [
     h('div', { class: 'editHead' }, h('span', { class: 'swatch', style: `background:linear-gradient(${mc.colors.roof} 0 30%, ${mc.colors.body} 30%)` }), h('div', {}, h('h2', {}, mc.name), h('p', {}, `기계 · ${mc.id}`))),
     h('div', { class: 'block' }, h('h3', {}, '겉모습'),
       field(F, mc.id, 'name', '이름', text(mc, 'name', LIMITS.text.name), '기계 바꾸기 창에 보여요.'),
       field(F, mc.id, 'sign', '간판 글자', text(mc, 'sign', LIMITS.text.sign), `${LIMITS.text.sign}자까지. 짧을수록 크게 보여요.`),
+      field(F, mc.id, 'en.name', '영어 이름', enText(mc, 'name', enMax('name')), '외국어 사용자에게 보여요. 비워 두면 한국어 이름이 나와요.'),
+      field(F, mc.id, 'en.sign', '영어 간판', enText(mc, 'sign', enMax('sign')), '비워 두면 한국어 간판이 나와요. 짧을수록 크게 보여요.'),
       field(F, mc.id, 'colors', '색', h('div', { class: 'colors' }, colorInput(mc.colors, 'body', '몸통'), colorInput(mc.colors, 'roof', '지붕'), colorInput(mc.colors, 'panel', '판'))),
       field(F, mc.id, 'backdrop', '배경', looks, '배경 탭에서 새 배경을 추가할 수 있어요.'),
       field(F, mc.id, 'model', '기계 모양', modelSel, h('span', {}, '"버전에 맞춤"이 보통이에요. 하나로 고정하면 두 버전 모두 그 모양이 돼요. 노드 이름 규칙은 ', h('a', { href: '/tools/blender/MACHINE.md', target: '_blank' }, 'MACHINE.md'), ' 를 따르고, 안쪽 크기가 모델과 같아야 해요.')),
@@ -699,6 +724,7 @@ function machineEditor(mc) {
     h('div', { class: 'block' }, h('h3', {}, '인형과 난이도'),
       field(F, mc.id, 'monsters', '나올 몬스터', who),
       countBox,
+      kindsBox,
       sliderField(F, mc.id, mc, 'grip', '집게 힘', L.grip, '올리면 들어 올린 인형을 덜 놓쳐 성공률이 올라가요. 바꾼 뒤 집기 시험으로 확인하세요.'),
       sliderField(F, mc.id, mc, 'points', '점수', L.points, '한 마리 뽑을 때 받는 점수.'),
       sliderField(F, null, root, 'turnSeconds', '제한 시간(초)', LIMITS.turnSeconds, '모든 기계 공통. 처음 움직인 뒤 이 시간이 지나면 집게가 저절로 내려가요.')),

@@ -370,6 +370,10 @@ export function plushGeometry(species, close = false) {
   cache.set(key, g);
   return g;
 }
+/** GLB가 와서 더 쓰지 않는 코드 모양을 치운다. */
+export function dropShape(id) { for (const key of [`${id}false`, `${id}true`]) { cache.get(key)?.dispose(); cache.delete(key); } }
+/** 지금 그릴 모양이 있는가. 추가 몬스터는 코드 모양이 없어 GLB가 와야 그린다. */
+export const hasShape = (species) => !!(species.parts || dollModels.get(species.id)?.parts);
 
 const N = 256, wrap = (v) => Math.floor(v) & (N - 1);
 /** 이어 붙는 높이 지도 → 기울기(rg)와 높이(b). */

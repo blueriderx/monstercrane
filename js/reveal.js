@@ -1,6 +1,7 @@
 // 뽑기 성공 연출: 종이 뽑기 봉투가 흔들리다 열리고, 뽑은 인형의 실제 모델이 나온다.
 import * as THREE from 'three';
 import { isRare } from './data.js';
+import { T } from './lang.js';
 import { dropParts } from './models.js';
 import { FUR_LAYER, aimSpot, paintDoll, plushMesh } from './plush.js';
 import { FONT, disposeTree } from './scene.js';
@@ -203,7 +204,7 @@ function bagCanvas() {
   g.save(); g.translate(W / 2, 320); g.rotate(-0.07);
   g.fillStyle = '#ffffff'; g.beginPath(); g.roundRect(-245, -92, 490, 184, 26); g.fill();
   g.fillStyle = '#ea4a2f'; g.beginPath(); g.roundRect(-229, -76, 458, 152, 18); g.fill();
-  g.fillStyle = '#fff3c4'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `400 84px ${FONT}`; g.fillText('몬스터 뽑기', 0, 8); g.restore();
+  g.fillStyle = '#fff3c4'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `400 84px ${FONT}`; g.fillText(T.title, 0, 8, 420); g.restore();
   g.fillStyle = '#3a1b4d'; g.textAlign = 'center'; g.font = `400 210px ${FONT}`; g.fillText('?', W / 2, 660);
   return c;
 }

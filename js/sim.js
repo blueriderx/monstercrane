@@ -2,7 +2,8 @@
 import RAPIER from '../lib/rapier/rapier.mjs';
 import { colliders } from './dolls.js';
 
-export const initPhysics = () => RAPIER.init();
+/** wasm: 파일 내용. 브라우저에서는 비워 두면 받아 온다. */
+export const initPhysics = (wasm = fetch(new URL('../lib/rapier/rapier.wasm', import.meta.url))) => RAPIER.init(wasm);
 export const DT = 1 / 120;
 const G = 24;
 
@@ -120,10 +121,22 @@ export class Sim {
     }
   }
 
-  #pick() {
-    const list = this.m.species;
-    let r = this.rand() * list.reduce((n, k) => n + k.weight, 0);
-    return list.find((k) => (r -= k.weight) < 0) ?? list[0];
+  /**
+   * 이번 판에 나올 [종, 비중]을 kinds개까지 고른다. 섞은 종을 비중만큼의 길이로 늘어놓고 같은 간격으로 kinds번 찍는다.
+   * 찍힌 자리마다 같은 확률로 인형이 나오므로, 여러 판을 모으면 종마다 나오는 비율이 비중과 똑같다(희귀종이 흔해지지 않는다).
+   */
+  #choose() {
+    const { species, kinds } = this.m;
+    if (species.length <= kinds) return species.map((k) => [k, k.weight]);
+    const step = species.reduce((n, k) => n + k.weight, 0) / kinds, out = [];
+    let at = this.rand() * step, end = 0;
+    for (const [, k] of species.map((k) => [this.rand(), k]).sort((a, b) => a[0] - b[0])) for (end += k.weight; at < end && out.length < kinds; at += step) out.push([k, 1]);
+    return out;
+  }
+
+  #pick(list) {
+    let r = this.rand() * list.reduce((n, [, weight]) => n + weight, 0);
+    return (list.find(([, weight]) => (r -= weight) < 0) ?? list[0])[0];
   }
 
   #fill() {
@@ -139,7 +152,8 @@ export class Sim {
       }
       slots.push(...row.sort((a, b) => a[3] - b[3]));
     }
-    for (let i = 0; i < count; i++) this.#addDoll(this.#pick(), slots[i]);
+    const mix = this.#choose();
+    for (let i = 0; i < count; i++) this.#addDoll(this.#pick(mix), slots[i]);
   }
 
   #addDoll(species, [x, y, z]) {
