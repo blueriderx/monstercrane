@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<title>코드 인형 대 Blender 인형</title>
+<style>
+body{margin:0;background:#9fc9c4;font:600 13px system-ui;overflow:hidden}canvas{display:block;cursor:grab}
+#t{position:fixed;left:8px;bottom:6px;white-space:pre}#b{position:fixed;right:8px;top:6px;display:flex;gap:6px}
+.h{position:fixed;top:6px;font-size:15px}button{font:inherit}
+</style>
+<div id="t"></div><div class="h" style="left:25%">코드 버전</div><div class="h" style="left:72%">Blender 버전</div>
+<div id="b"><button id="zoom">기계 안 거리</button><button id="col">충돌체</button></div>
+<script type="importmap">{"imports":{"three":"../lib/three/three.module.js"}}</script>
+<script type="module">
+// 점검용(게임에서 링크하지 않음): 왼쪽 코드 버전, 오른쪽 Blender GLB(models/dolls/<id>.glb). 줄은 정면·옆·뒤, 드래그로 함께 돈다.
+// ?id=종 id(기본 kkongbeom), &far 기계 안 거리로 시작, &col 충돌체 표시, &row=0|1|2 정면·옆·뒤 한 줄만, &pick=code|blender 한쪽만 크게
+import * as THREE from 'three';
+import { RoomEnvironment } from '../lib/three/RoomEnvironment.js';
+import { MONSTERS, loadData } from '../js/data.js';
+import { colliders } from '../js/dolls.js';
+import { dollModels, loadDolls, loadNear } from '../js/models.js';
+import { FUR_LAYER, plushMesh, plushSkins } from '../js/plush.js';
+await loadData();
+const q = new URLSearchParams(location.search), species = MONSTERS.find((s) => s.id === (q.get('id') ?? 'kkongbeom'));
+const r = new THREE.WebGLRenderer({ antialias: true });
+r.setPixelRatio(devicePixelRatio); r.setSize(innerWidth, innerHeight); r.toneMapping = THREE.NeutralToneMapping; document.body.append(r.domElement);
+// 조명은 test/dolls.html 과 같다
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#9fc9c4');
+scene.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.55;
+const sun = new THREE.DirectionalLight('#fff1d6', 2.6); sun.position.set(-3, 5, 6); scene.add(sun);
+const skins = plushSkins(); skins.layers = 8;
+// 코드 모양은 GLB를 읽기 전에 만든다(읽은 뒤에는 plushMesh가 같은 id에 GLB를 쓴다)
+const make = () => [true, false].map((close) => plushMesh(species, skins, close));
+const code = [0, 1, 2].map(make);
+await loadDolls([species], { version: 'blender', fresh: true });
+// 확대용 고해상도 <id>_near.glb: 게임과 같은 loadNear 로 읽어 확대 쪽에만 끼운다
+const farModel = dollModels.get(species.id);
+const nearParts = await loadNear(species, { version: 'blender', fresh: true });
+const near = nearParts && { key: 'near', parts: nearParts };
+const glb = [0, 1, 2].map(() => { if (near) dollModels.set(species.id, near); const a = plushMesh(species, skins, true); dollModels.set(species.id, farModel); return [a, plushMesh(species, skins, false)]; });
+const ball = new THREE.SphereGeometry(1, 16, 10), wire = new THREE.MeshBasicMaterial({ color: '#ff3355', wireframe: true });
+function hull() { // 코드 버전 충돌체(js/dolls.js 값 그대로)
+  const g = new THREE.Group();
+  for (const c of colliders(species)) {
+    if (c.type === 'ball') { const m = new THREE.Mesh(ball, wire); m.position.set(...c.p); m.scale.setScalar(c.r); g.add(m); continue; }
+    if (c.type !== 'capsule') continue;
+    const a = new THREE.Vector3(...c.a), b = new THREE.Vector3(...c.b), m = new THREE.Mesh(new THREE.CapsuleGeometry(c.r, a.distanceTo(b), 4, 12), wire);
+    m.position.copy(a).add(b).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); g.add(m);
+  }
+  return g;
+}
+const cells = [], only = q.get('row'), pick = q.get('pick');
+[code, glb].forEach((set, col) => set.forEach((pair, row) => {
+  if ((only !== null && row !== +only) || (pick && pick !== ['code', 'blender'][col])) return;
+  const pivot = new THREE.Group(); pivot.position.set(pick ? 0 : (col - 0.5) * 2.2, only !== null ? -0.05 : (1 - row) * 2.0, 0); scene.add(pivot);
+  for (const m of pair) pivot.add(m);
+  const h = hull(); h.visible = q.has('col'); pivot.add(h);
+  cells.push({ pivot, pair, hull: h, yaw: (row * Math.PI) / 2 + (row === 1 ? 0.35 : 0) });
+}));
+const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 50); cam.position.set(0, 0, 10); cam.layers.enable(FUR_LAYER);
+let far = q.has('far'), spin = 0;
+function view() {
+  const a = innerWidth / innerHeight, h = Math.max(only !== null ? 1.9 : 6.2, (pick ? 2.2 : 4.4) / a) * (far ? 3.2 : 1); // 기계 안: 화면에서 인형이 이만큼 작아진다
+  Object.assign(cam, { left: (-h * a) / 2, right: (h * a) / 2, top: h / 2, bottom: -h / 2 }); cam.updateProjectionMatrix();
+  for (const c of cells) { c.pair[0].visible = !far; c.pair[1].visible = far; c.pivot.rotation.set(0.12, c.yaw + spin, 0); }
+  document.getElementById('zoom').textContent = far ? '가챠 확대 거리' : '기계 안 거리';
+}
+view();
+addEventListener('resize', () => { r.setSize(innerWidth, innerHeight); view(); });
+document.getElementById('zoom').onclick = () => { far = !far; view(); };
+document.getElementById('col').onclick = () => { for (const c of cells) c.hull.visible = !c.hull.visible; };
+let drag = null;
+r.domElement.onpointerdown = (e) => { drag = e.clientX - spin * 200; r.domElement.setPointerCapture(e.pointerId); };
+r.domElement.onpointermove = (e) => { if (drag !== null) { spin = (e.clientX - drag) / 200; view(); } };
+r.domElement.onpointerup = () => { drag = null; };
+const tris = (m) => { let n = 0; m.traverse((o) => { if (o.isMesh && !o.layers.isEnabled(FUR_LAYER)) n += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3; }); return n; };
+const draws = (m) => { let n = 0; m.traverse((o) => { if (o.isMesh) n++; }); return n; };
+const size = async (f) => (((await (await fetch(`../models/dolls/${f}.glb`)).arrayBuffer()).byteLength / 1024) | 0); // 이 서버는 HEAD 에 응답이 늦다
+const bytes = await size(species.id), nearBytes = near ? await size(species.id + '_near') : 0;
+document.getElementById('t').textContent = `${species.name}  코드: ${tris(code[0][1])} 삼각형(게임)/${tris(code[0][0])}(확대), 그리기 ${draws(code[0][1])}회\n` +
+  `Blender: ${tris(glb[0][1])} 삼각형(게임)/${tris(glb[0][0])}(확대), 그리기 ${draws(glb[0][1])}회, GLB ${bytes}KB/${nearBytes}KB`;
+// &bench: 기계 안 거리로 30마리씩 그려 한 장면 비용(GPU 동기화 포함)을 잰다
+window.bench = (n = 30, reps = 30) => {
+  const out = {}, gl = r.getContext(), px = new Uint8Array(4);
+  for (const [k, set] of [['code', null], ['blender', true]]) {
+    const s2 = new THREE.Scene(); s2.background = scene.background; s2.environment = scene.environment; s2.environmentIntensity = 0.55; s2.add(sun.clone());
+    for (let i = 0; i < n; i++) { const m = set ? glb[0][1].clone() : code[0][1].clone(); m.position.set((i % 6 - 2.5) * 1.3, Math.floor(i / 6) * 1.1 - 2.2, -(i % 3)); m.rotation.y = i; s2.add(m); }
+    const c2 = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 100); c2.position.set(0, 1, 9); c2.layers.enable(FUR_LAYER);
+    for (let i = 0; i < 5; i++) r.render(s2, c2);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const t = performance.now();
+    for (let i = 0; i < reps; i++) { r.render(s2, c2); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
+    out[k] = { ms: +((performance.now() - t) / reps).toFixed(2), calls: r.info.render.calls, tris: r.info.render.triangles };
+  }
+  return out;
+};
+let frames = 0, t0 = performance.now(), ms = '';
+r.setAnimationLoop(() => {
+  r.render(scene, cam);
+  if (++frames === 60) { ms = ((performance.now() - t0) / 60).toFixed(1); frames = 0; t0 = performance.now(); window.__ms = ms; }
+});
+</script>
+</html>

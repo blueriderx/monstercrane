@@ -1,0 +1,13 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "monstercrane",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "tools/admin/server.mjs"
+      ],
+      "port": 5178
+    }
+  ]
+}

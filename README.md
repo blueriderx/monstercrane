@@ -1,0 +1,40 @@
+# 몬스터 뽑기
+
+브라우저에서 하는 3D 인형뽑기 게임. 봉제 몬스터 20종을 집게로 집어 구멍에 떨어뜨린다. 당첨은 난수가 아니라 집게와 인형의 접촉·마찰로만 정해진다.
+
+## 하는 법
+- 이동: 화면 레버, 기계의 빨간 레버, 방향키 또는 WASD
+- 내리기: 내리기 버튼, 기계의 빨간 단추, 스페이스
+- 시점: 화면 끌기, 두 손가락 또는 휠로 확대, `C`로 위에서 보기
+- 처음 움직인 뒤 30초가 지나면 집게가 저절로 내려간다.
+
+기계는 꼬마·보통·왕 인형 세 가지고 점수가 다르다. 어느 기계로 열지, 플레이어가 기계를 바꿀 수 있는지는 관리 화면에서 정한다(지금은 보통 인형으로 고정). 점수와 도감은 이 브라우저에만 저장된다.
+
+## 실행
+설치나 빌드가 필요 없다(Node.js 22 이상). 파일을 직접 열면 동작하지 않으니 서버로 연다. 게임과 관리 화면이 한 서버에 있다.
+
+```sh
+node tools/admin/server.mjs
+```
+
+- http://localhost:5178/ 게임(관리 화면에서 정한 버전)
+- http://localhost:5178/blender/ Blender로 만든 인형과 기계(아직 없는 모델은 코드로 만든 것으로 나온다)
+- http://127.0.0.1:5178/admin/ 관리 화면: 몬스터·기계·배경·게임 버전을 이 컴퓨터에서 바꾼다
+
+## 테스트
+```sh
+node test/sim.mjs            # 기계별 성공률과 불변 조건
+node test/sim.mjs species    # 몬스터별 성공률
+```
+
+코드 구조와 고칠 때 주의할 점은 [CLAUDE.md](CLAUDE.md)에 있다.
+
+## 출처와 라이선스
+| 대상 | 라이선스 |
+|---|---|
+| [Three.js](https://threejs.org) 0.188.0 | MIT, `lib/three/LICENSE` |
+| [Rapier](https://rapier.rs) 0.21.0 | Apache 2.0, `lib/rapier/LICENSE` |
+| [Jua](https://fonts.google.com/specimen/Jua) 글꼴 | SIL OFL 1.1, `lib/font/OFL.txt` |
+| [Kenney](https://www.kenney.nl) 효과음 | CC0 1.0, `assets/sfx/CREDITS.md` |
+
+몬스터, 기계, 배경, 배경음악은 이 게임을 위해 새로 만들었다. 게임 코드에는 아직 별도 라이선스를 정하지 않았다.

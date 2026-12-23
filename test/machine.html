@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<title>코드 기계 대 Blender 기계</title>
+<style>
+@font-face{font-family:Jua;src:url(../lib/font/Jua.woff2)}
+body{margin:0;background:#a9d8d0;font:600 13px system-ui;overflow:hidden}canvas{display:block;cursor:grab}
+#p{position:fixed;left:8px;top:8px;background:#fffaf0e6;border-radius:10px;padding:8px 10px;display:grid;grid-template-columns:auto 150px auto;gap:3px 8px;align-items:center}
+#p b{grid-column:1/-1;margin-top:4px}#p output{min-width:3em;font-variant-numeric:tabular-nums}
+#t{position:fixed;left:8px;bottom:6px;white-space:pre;background:#fffaf0cc;padding:4px 6px;border-radius:6px;max-width:70vw}
+.row{grid-column:1/-1;display:flex;gap:4px;flex-wrap:wrap}button{font:inherit}button[aria-pressed=true]{background:#3a1b4d;color:#fff}
+</style>
+<div id="p"></div><div id="t"></div>
+<script type="importmap">{"imports":{"three":"../lib/three/three.module.js"}}</script>
+<script type="module">
+// 점검용(게임에서 링크하지 않음): 왼쪽 코드 버전(js/scene.js), 오른쪽 Blender GLB(models/machine/<id>.glb).
+// ?id=small|mid|big  &mode=side|code|blender  &view=front|oblique|claw|top  &open=집게 각(rad)  &len=케이블 길이  &col 충돌체  &flap=덮개 각
+import * as THREE from 'three';
+import { GLTFLoader } from '../lib/three/loaders/GLTFLoader.js';
+import { MACHINES, loadData } from '../js/data.js';
+import { Stage } from '../js/scene.js';
+import { CLAW_SHAPE, Sim, initPhysics } from '../js/sim.js';
+
+await Promise.all([loadData(), initPhysics(), document.fonts.load('100px Jua')]);
+const q = new URLSearchParams(location.search), errors = [];
+addEventListener('error', (e) => errors.push(e.message));
+addEventListener('unhandledrejection', (e) => { errors.push(String(e.reason?.stack ?? e.reason)); document.getElementById('t').textContent = errors.join('\n'); });
+const canvas = document.createElement('canvas'); document.body.prepend(canvas);
+const stage = new Stage(canvas), r = stage.renderer, scene = stage.scene;
+await stage.setBackdrop({ id: 'stationery', type: 'builtin', colors: { wall: '#31a5a0', floor: '#cbbfae', awning: '#ea4a2f' } }).catch((e) => errors.push(`배경: ${e.message}`));
+const cam = new THREE.PerspectiveCamera(27, 1, 0.3, 200); cam.layers.enableAll();
+const st = { id: q.get('id') ?? 'mid', mode: q.get('mode') ?? 'side', view: q.get('view') ?? 'front', open: +(q.get('open') ?? CLAW_SHAPE.open), len: q.has('len') ? +q.get('len') : null,
+  x: 0, z: 0, lx: 0, lz: 0, press: 0, flap: +(q.get('flap') ?? 0), col: q.has('col'), yaw: 0, pitch: 0.2, dist: 1 };
+let m, glb, colMeshes = [], info = '';
+
+const SHAPE = (c) => {
+  const k = c.shape, line = new THREE.MeshBasicMaterial({ color: c.parent() ? '#ff2d6f' : '#1f6bff', wireframe: true, depthTest: false, transparent: true, opacity: 0.55 });
+  let g;
+  if ('halfExtents' in k) g = new THREE.BoxGeometry(k.halfExtents.x * 2, k.halfExtents.y * 2, k.halfExtents.z * 2);
+  else if ('borderRadius' in k) g = new THREE.CylinderGeometry(k.radius + k.borderRadius, k.radius + k.borderRadius, (k.halfHeight + k.borderRadius) * 2, 20, 2);
+  else if ('halfHeight' in k) g = new THREE.CapsuleGeometry(k.radius, k.halfHeight * 2, 4, 10);
+  else g = new THREE.SphereGeometry(k.radius, 12, 8);
+  const o = new THREE.Mesh(g, line); o.renderOrder = 20; return o;
+};
+
+/** sim.js 가 만든 진짜 충돌체를 선으로. 움직이는 몸체에 붙은 것은 그 몸체(쉼 자세)의 자식으로. */
+function colliders(target) {
+  const sim = new Sim({ ...m, count: 0, species: [] }), out = new THREE.Group();
+  const owners = new Map([[sim.hub.handle, target.hub], ...sim.fingers.map(({ body }, i) => [body.handle, target.fingers[i]])]);
+  sim.world.forEachCollider((c) => {
+    const o = SHAPE(c), p = c.parent(), t = c.translation(); colMeshes.push(o);
+    o.position.set(t.x, t.y, t.z); o.quaternion.copy(c.rotation());
+    if (p) { const b = p.translation(); o.position.sub(new THREE.Vector3(b.x, b.y, b.z)); owners.get(p.handle).add(o); } else out.add(o);
+  });
+  sim.dispose();
+  target.root.add(out);
+}
+
+function signTexture(mesh) {
+  const box = new THREE.Box3().setFromObject(mesh).getSize(new THREE.Vector3()), H = 300, W = Math.round((H * box.x) / box.y);
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'), roof = m.colors.roof;
+  g.fillStyle = roof; g.fillRect(0, 0, W, H);
+  g.fillStyle = 'rgba(255,255,255,.12)'; for (let i = -2; i < W / 110; i++) { g.beginPath(); g.moveTo(i * 110, H); g.lineTo(i * 110 + 55, H); g.lineTo(i * 110 + 155, 0); g.lineTo(i * 110 + 100, 0); g.fill(); }
+  g.font = '400 232px Jua'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  g.lineWidth = 40; g.strokeStyle = '#3a1b4d'; g.strokeText(m.sign, W / 2, H / 2 + 20); g.fillStyle = '#3a1b4d'; g.fillText(m.sign, W / 2, H / 2 + 20);
+  g.fillStyle = '#fff3c4'; g.fillText(m.sign, W / 2, H / 2 + 12);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+
+async function load() {
+  m = MACHINES.find((k) => k.id === st.id) ?? MACHINES[0];
+  stage.setMachine(m);
+  stage.resize({ x: 0, y: 0, width: innerWidth, height: innerHeight });
+  if (glb) { scene.remove(glb.root); }
+  const t0 = performance.now(), url = `../models/machine/${m.id}.glb`;
+  const res = await fetch(url, { cache: 'no-cache' }), buf = await res.arrayBuffer();
+  const gltf = await new GLTFLoader().parseAsync(buf, url);
+  const root = gltf.scene, node = (n) => root.getObjectByName(n);
+  let tris = 0; const mats = new Set();
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
+    const mt = o.material; mats.add(mt.name);
+    if (mt.name.startsWith('glass')) { mt.transparent = true; mt.depthWrite = false; o.renderOrder = 5; } else { o.castShadow = o.receiveShadow = true; }
+    if (mt.name in m.colors) mt.color.set(m.colors[mt.name]); // 칠 재질: 색은 게임이 정한다
+    if (mt.name === 'sign') { mt.map = signTexture(o); mt.color.set('#ffffff'); mt.emissive.set('#ffffff'); mt.emissiveMap = mt.map; mt.emissiveIntensity = 0.12; mt.needsUpdate = true; }
+  });
+  const need = ['cabinet', 'floor', 'glass_front', 'glass_left', 'glass_right', 'glass_partition', 'chute_flap', 'deck', 'lever', 'button', 'roof', 'sign', 'rails', 'bridge', 'trolley', 'claw_body', 'claw_finger_0', 'claw_finger_1', 'claw_finger_2'];
+  const missing = need.filter((n) => !node(n));
+  glb = { root, hub: node('claw_body'), fingers: [0, 1, 2].map((i) => node(`claw_finger_${i}`)), trolley: node('trolley'), bridge: node('bridge'),
+    lever: node('lever'), button: node('button'), flap: node('chute_flap'), rest: {} };
+  for (const k of ['hub', 'trolley', 'bridge', 'button', ...glb.fingers.keys()]) { const o = glb[k] ?? glb.fingers[k]; glb.rest[k] = o.position.clone(); }
+  scene.add(root);
+  for (const o of colMeshes.splice(0)) o.removeFromParent();
+  // 충돌체 선: Blender 쪽과 코드 쪽 둘 다
+  const code = { root: stage.cabinet, hub: stage.hub, fingers: stage.fingers };
+  colliders(glb); colliders(code);
+  info = `${m.id}: ${(buf.byteLength / 1024).toFixed(0)} KB, 삼각형 ${tris | 0}, 읽기 ${(performance.now() - t0) | 0}ms\n재질 ${[...mats].sort().join(', ')}${missing.length ? `\n없는 노드: ${missing.join(', ')}` : ''}`;
+  place();
+}
+
+function place() {
+  const W = m.w + 0.68 * (m.w / 8.3), gap = st.mode === 'side' ? W / 2 + 0.9 : 0;
+  stage.cabinet.position.x = -gap; glb.root.position.x = gap;
+  stage.cabinet.visible = st.mode !== 'blender'; glb.root.visible = st.mode !== 'code';
+}
+
+// 집게·케이블·레버 자세(코드 버전은 가짜 sim 으로 같은 자세를 받는다)
+const S = CLAW_SHAPE, q0 = new THREE.Quaternion(), v = new THREE.Vector3();
+function pose() {
+  const { s, h } = m, L0 = 0.35 * s, len = st.len ?? L0, y = h - len - S.cableTop * s, [hr, hy] = S.points[0];
+  const hubP = new THREE.Vector3(st.x, y, st.z);
+  const fingers = S.angles.map((a) => ({ p: hubP.clone().add(new THREE.Vector3(Math.cos(a) * hr * s, hy * s, -Math.sin(a) * hr * s)), q: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(Math.sin(a), 0, Math.cos(a)), st.open) }));
+  // Blender
+  glb.hub.position.copy(hubP); glb.hub.quaternion.copy(q0);
+  glb.fingers.forEach((f, i) => { f.position.copy(fingers[i].p); f.quaternion.copy(fingers[i].q); });
+  glb.trolley.position.x = st.x; glb.trolley.position.z = glb.bridge.position.z = st.z;
+  // 케이블은 GLB 에 없다: 게임처럼 코드 버전 스프링을 빌려 Blender 쪽에도 그린다
+  glb.spring ??= stage.cable.clone(); glb.spring.geometry = stage.cable.geometry; glb.root.add(glb.spring);
+  glb.lever.rotation.set(st.lz * 0.38, 0, -st.lx * 0.38);
+  glb.button.position.y = glb.rest.button.y - Math.min(1, st.press * 2) * 0.13 * (m.w / 8.3);
+  glb.flap.rotation.x = -st.flap;
+  for (const o of colMeshes) o.visible = st.col;
+  // 코드 버전
+  const body = (p, qq) => ({ translation: () => p, rotation: () => qq });
+  return { dolls: [], tray: [], hub: body(hubP, q0), fingers: fingers.map(({ p, q: qq }) => ({ body: body(p, qq) })), car: { x: st.x, z: st.z }, len, state: 'ready', input: { x: st.lx, z: st.lz }, aim: () => null, t: 1 };
+}
+
+function frame() {
+  const { w, h, s } = m, u = w / 8.3, side = st.mode === 'side', gap = side ? (w + 0.68 * u) / 2 + 0.9 : 0;
+  let target, dist, yaw = st.yaw, pitch = st.pitch;
+  if (st.view === 'claw') {
+    const x = st.mode === 'code' ? -gap : gap; target = new THREE.Vector3(st.x + x, glb.hub.position.y - 0.5 * s, st.z); dist = 5.5 * s;
+  } else { target = new THREE.Vector3(0, 1.4 * u, 0); dist = (side ? 2.05 : 1.2) * (h + 9) * (innerWidth < innerHeight ? 1.6 : 1); }
+  if (st.view === 'oblique') { yaw += -0.55; pitch += 0.12; }
+  // 위에서 보기: 게임처럼 roof·rails·bridge·trolley(코드 버전은 ROOF 레이어)를 숨긴다
+  const top = st.view === 'top';
+  if (top) { pitch = Math.PI / 2 - 0.001; yaw = 0; target = new THREE.Vector3(0, 0, 0); dist = (side ? 2.4 : 1.5) * (m.w + 4); }
+  if (top) cam.layers.disable(1); else cam.layers.enable(1);
+  for (const n of ['roof', 'rails', 'bridge', 'trolley']) glb.root.getObjectByName(n).visible = !top;
+  dist *= st.dist;
+  cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix();
+  cam.position.copy(target).add(new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(dist));
+  cam.lookAt(target);
+}
+
+let last = performance.now();
+function draw(dt) {
+  const fake = pose();
+  stage.press = st.press;
+  stage.render(fake, dt, null, true); // 코드 버전 자세·케이블을 맞추는 용도. 그림은 아래에서 다시 그린다
+  frame();
+  r.setViewport(0, 0, innerWidth, innerHeight); r.clear(); r.render(scene, cam);
+  document.getElementById('t').textContent = `${info}${errors.length ? `\n오류: ${errors.join(' / ')}` : ''}`;
+}
+r.setAnimationLoop((now) => {
+  if (!glb) return;
+  draw(Math.min(0.05, (now - last) / 1000)); last = now;
+});
+/** 자동 점검용: 설정을 바꿔 한 장 그리고 PNG(data URL)를 돌려준다. 예: snap({ view: 'claw', mode: 'blender' }) */
+window.snap = async (o = {}) => { const id = st.id; Object.assign(st, o); if (st.id !== id) await load(); place(); for (let i = 0; i < 3; i++) draw(0.016); return canvas.toDataURL('image/png'); };
+window.state = () => ({ info, errors });
+
+// 조작판
+const P = document.getElementById('p');
+const slider = (label, key, min, max, step, fmt = (x) => x.toFixed(2)) => {
+  const i = Object.assign(document.createElement('input'), { type: 'range', min, max, step, value: st[key] ?? min }), o = document.createElement('output');
+  o.textContent = fmt(+i.value); i.oninput = () => { st[key] = +i.value; o.textContent = fmt(+i.value); };
+  P.append(Object.assign(document.createElement('span'), { textContent: label }), i, o); return i;
+};
+const buttons = (key, list) => {
+  const row = document.createElement('div'); row.className = 'row';
+  for (const [val, label] of list) { const b = Object.assign(document.createElement('button'), { textContent: label }); b.setAttribute('aria-pressed', st[key] === val); b.onclick = async () => { st[key] = val; row.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b)); if (key === 'id') { await load(); lenI.max = m.h - 1.5 * m.s; } else place(); }; row.append(b); }
+  P.append(row);
+};
+buttons('id', [['small', '꼬마'], ['mid', '보통'], ['big', '왕']]);
+buttons('mode', [['side', '나란히'], ['code', '코드만'], ['blender', 'Blender만']]);
+buttons('view', [['front', '정면'], ['oblique', '비스듬히'], ['claw', '집게 확대'], ['top', '위에서']]);
+P.append(Object.assign(document.createElement('b'), { textContent: '움직이는 부품' }));
+slider('집게 각', 'open', -0.17, CLAW_SHAPE.open + 0.08, 0.01);
+const lenI = slider('케이블', 'len', 0.35, 6, 0.01); st.len ??= +lenI.min;
+slider('이동대 x', 'x', -3, 3, 0.01); slider('이동대 z', 'z', -1.5, 1.5, 0.01);
+slider('레버 x', 'lx', -1, 1, 0.01); slider('레버 z', 'lz', -1, 1, 0.01);
+slider('단추', 'press', 0, 0.5, 0.01); slider('덮개', 'flap', 0, 1.1, 0.01);
+const col = Object.assign(document.createElement('button'), { textContent: '충돌체 선' }); col.setAttribute('aria-pressed', st.col);
+col.onclick = () => { st.col = !st.col; col.setAttribute('aria-pressed', st.col); };
+const row = document.createElement('div'); row.className = 'row'; row.append(col); P.append(row);
+// 끌면 돈다, 휠은 거리
+let drag = null;
+canvas.onpointerdown = (e) => { drag = [e.clientX, e.clientY, st.yaw, st.pitch]; canvas.setPointerCapture(e.pointerId); };
+canvas.onpointermove = (e) => { if (drag) { st.yaw = drag[2] - (e.clientX - drag[0]) * 0.006; st.pitch = Math.max(-0.3, Math.min(1.4, drag[3] + (e.clientY - drag[1]) * 0.006)); } };
+canvas.onpointerup = () => (drag = null);
+canvas.onwheel = (e) => { st.dist = Math.max(0.15, Math.min(3, st.dist * Math.exp(e.deltaY * 0.001))); };
+addEventListener('resize', () => stage.resize({ x: 0, y: 0, width: innerWidth, height: innerHeight }));
+await load();
+lenI.max = m.h - 1.5 * m.s;
+</script>
+</html>

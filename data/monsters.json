@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "monsters": [
+    {"id":"tteukkeum","name":"뜨끔이","element":"불","note":"화가 나면 뿔 끝이 달아올라 고구마가 익는다.","weight":1,"enabled":true},
+    {"id":"cheombeong","name":"첨벙이","element":"물","note":"물웅덩이만 보면 뛰어든다. 뿔은 빨대로도 쓴다.","weight":1,"enabled":true},
+    {"id":"kkubeok","name":"꾸벅잎","element":"풀","note":"귀 잎이 처지면 졸린 것이다. 거의 늘 처져 있다.","weight":1,"enabled":true},
+    {"id":"jjareureu","name":"짜르르","element":"전기","note":"꼬리가 꺾인 만큼 빨리 달린다. 멈추는 법은 모른다.","weight":1,"enabled":true},
+    {"id":"kkongbeom","name":"꽁범이","element":"얼음","note":"꼬리의 얼음은 여름에도 녹지 않아 고양이들이 줄을 선다.","weight":1,"enabled":true},
+    {"id":"kkureukdol","name":"꾸륵돌","element":"바위","note":"마음에 드는 조약돌을 주우면 등에 얹고 꾸륵 운다.","weight":1,"enabled":true},
+    {"id":"sallang","name":"살랑이","element":"바람","note":"귀를 한 번 감았다 펴면 동네 빨래가 다 마른다.","weight":1,"enabled":true},
+    {"id":"ppuuri","name":"뿌우리","element":"소리","note":"코로 뿌우 불면 귀에서 두 배 크게 나온다.","weight":1,"enabled":true},
+    {"id":"choseungpaeng","name":"초승팽이","element":"달","note":"껍질이 보름달이 되는 날 하늘로 돌아간다고 한다.","weight":0.3,"enabled":true},
+    {"id":"byeolrok","name":"별록이","element":"별","note":"뿔의 별이 떨어지면 소원이 이뤄진다. 아주 드물다.","weight":0.3,"enabled":true},
+    {"id":"morak","name":"모락이","element":"불","note":"배 속 아궁이에 군고구마를 숨겨 두고 안 준다.","weight":1,"enabled":true},
+    {"id":"pongma","name":"퐁마","element":"물","note":"하품할 때마다 정수리에서 물줄기가 퐁 솟는다.","weight":1,"enabled":true},
+    {"id":"pusil","name":"푸실이","element":"풀","note":"갈기 잎 하나를 떼면 다음 날 두 장이 난다.","weight":1,"enabled":true},
+    {"id":"beontteuk","name":"번뜩이","element":"전기","note":"뿔이 번뜩이면 동네 가로등이 따라 깜빡인다.","weight":1,"enabled":true},
+    {"id":"seorideung","name":"서리등","element":"얼음","note":"등의 얼음 기둥으로 여름에 수박을 식혀 준다.","weight":1,"enabled":true},
+    {"id":"doltap","name":"돌탑이","element":"바위","note":"소원을 들으면 꼭대기 돌이 살짝 움직인다.","weight":1,"enabled":true},
+    {"id":"yeondal","name":"연달이","element":"바람","note":"줄이 끊어진 날부터 혼자 산책을 다닌다.","weight":1,"enabled":true},
+    {"id":"dungdung","name":"둥둥이","element":"소리","note":"배고프면 둥, 배부르면 둥둥. 늘 시끄럽다.","weight":1,"enabled":true},
+    {"id":"bojagwi","name":"보자귀","element":"달","note":"보름밤에만 매듭이 풀린다. 좀처럼 못 만난다.","weight":0.3,"enabled":true},
+    {"id":"tokbyeol","name":"톡별이","element":"별","note":"별똥이 식으면서 사탕 맛이 됐다. 아주 드물다.","weight":0.3,"enabled":true}
+  ]
+}

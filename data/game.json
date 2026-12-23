@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "default": "blender",
+  "machine": "mid",
+  "choose": false
+}

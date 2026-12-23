@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<title>몬스터 뽑기</title>
+<!-- Blender 모델 버전의 입구. 화면은 ../index.html을 그대로 가져다 쓰고 버전 표시만 붙인다(js/models.js가 이 표시를 본다). -->
+<p>기계에 불 켜는 중</p>
+<script type="module">
+const page = await fetch('../index.html').then((r) => (r.ok ? r.text() : Promise.reject(r.status))).catch(() => null);
+if (page) {
+  document.open();
+  document.write(page.replace('<html', '<html data-version="blender"').replace('<head>', '<head><base href="../">'));
+  document.close();
+} else document.querySelector('p').textContent = '화면을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.';
+</script>
+</html>

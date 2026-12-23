@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "backdrops": [
+    {"id":"stationery","name":"문방구 앞","type":"builtin","colors":{"wall":"#31a5a0","floor":"#cbbfae","awning":"#ea4a2f"}}
+  ]
+}

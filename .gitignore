@@ -1,0 +1,11 @@
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/
+node_modules/
+.DS_Store
+__pycache__/
+.claude/settings.local.json
+.trail/
+# 관리 화면이 남기는 이전 파일
+/data/.backup/
+/data/.trash/
+/data/.staging/

@@ -1,0 +1,6 @@
+.*.stamp
+*.blend
+*.blend1
+__pycache__/
+.build.json
+.gpu.lock

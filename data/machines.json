@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "turnSeconds": 30,
+  "machines": [
+    {"id":"small","name":"꼬마 인형","enabled":true,"s":0.74,"count":39,"points":10,"w":6.8,"d":4.6,"h":5.3,"grip":0.25,"backdrop":"stationery","sign":"몬스터 뽑기","colors":{"body":"#ffcf26","roof":"#ea4a2f","panel":"#fffaf0"},"monsters":null,"model":null},
+    {"id":"mid","name":"보통 인형","enabled":true,"s":1,"count":29,"points":30,"w":8.3,"d":5.6,"h":6.4,"grip":0.5,"backdrop":"stationery","sign":"몬스터 뽑기","colors":{"body":"#ffcf26","roof":"#ea4a2f","panel":"#fffaf0"},"monsters":null,"model":null},
+    {"id":"big","name":"왕 인형","enabled":true,"s":1.4,"count":16,"points":70,"w":10.4,"d":7,"h":8.6,"grip":0.4,"backdrop":"stationery","sign":"몬스터 뽑기","colors":{"body":"#ffcf26","roof":"#ea4a2f","panel":"#fffaf0"},"monsters":null,"model":null}
+  ]
+}
