@@ -566,6 +566,13 @@ export class Stage {
     return base;
   }
 
+  /** 작은 창의 위에서 보기: 기계 전체는 알아볼 수 없게 작아서 집게 바로 아래만 크게 보인다. 벽 가까이에서는 기계 안쪽에 머문다. */
+  #underClaw(aspect) {
+    const { w, d, s } = this.m, { x, z } = this.hub.position, hz = Math.min(1.5 * s, d / 2), hx = Math.min(hz * aspect, w / 2);
+    const cx = THREE.MathUtils.clamp(x, hx - w / 2, w / 2 - hx), cz = THREE.MathUtils.clamp(z, hz - d / 2, d / 2 - hz);
+    return { min: new THREE.Vector3(cx - hx, 0, cz - hz), max: new THREE.Vector3(cx + hx, 1.2 * s, cz + hz), yaw: 0, pitch: Math.PI / 2 - 0.001 };
+  }
+
   /** 한 프레임. inset: 작은 창의 화면 사각형(없으면 null). */
   render(sim, dt, inset, calm) {
     const v = this.view, W = innerWidth, H = innerHeight, r = this.renderer, ease = calm ? 1 : 1 - Math.exp(-dt * 7);
@@ -581,8 +588,9 @@ export class Stage {
       const { w, d, h, s } = this.m, iw = Math.round(inset.width * this.ratio), ih = Math.round(inset.height * this.ratio);
       if (this.insetTarget.width !== iw || this.insetTarget.height !== ih) this.insetTarget.setSize(iw, ih);
       const box = v.top ? { min: new THREE.Vector3(-w / 2, 0, -d / 2), max: new THREE.Vector3(w / 2, h, d / 2), yaw: 0, pitch: 0.2 }
-        : { min: new THREE.Vector3(-w / 2, 0, -d / 2), max: new THREE.Vector3(w / 2, 1.2 * s, d / 2), yaw: 0, pitch: Math.PI / 2 - 0.001 };
+        : this.#underClaw(inset.width / inset.height);
       this.frameBox(this.insetCamera, { x: 0, y: 0, width: inset.width, height: inset.height }, inset.width, inset.height, box);
+      if (!v.top) { this.insetCamera.near = this.insetCamera.position.y - (h - 3.6 * s); this.insetCamera.updateProjectionMatrix(); } // 올라가 있는 집게는 바로 아래 인형을 가리니 잘라 낸다
       show(this.insetCamera, !v.top);
       this.#coverPicture(inset.width, inset.height);
       r.setRenderTarget(this.insetTarget); r.clear(); r.render(this.scene, this.insetCamera); r.setRenderTarget(null);

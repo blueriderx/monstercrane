@@ -94,7 +94,7 @@ kbd { font: 700 15px/1 inherit; font-family: inherit; text-align: center; backgr
   #tools { gap: 7px; }
   #dexBtn { padding: 0 11px; margin-right: auto; }
   #score { align-self: center; }
-  #inset { width: 100px; height: 90px; border-width: 4px; border-bottom-width: 24px; justify-self: center; align-self: end; }
+  #inset { width: 120px; height: 116px; border-width: 4px; border-bottom-width: 24px; justify-self: center; align-self: end; }
   #insetLabel { inset: auto 0 -24px; height: 24px; font-size: 13px; }
   #joy { display: block; align-self: end; }
   #drop { width: 116px; }
