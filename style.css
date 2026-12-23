@@ -49,7 +49,13 @@ button:focus-visible, #joy:focus-visible { outline: 4px solid var(--grape); outl
 #box { grid-area: box; margin: -14px 0; }
 
 
-#drop { grid-area: drop; justify-self: end; align-self: end; width: 148px; aspect-ratio: 1; border-radius: 50%; color: #fff; display: grid; place-content: center; gap: 5px; position: relative; isolation: isolate; box-shadow: 0 7px 0 #95230f, 0 10px 4px 5px rgb(38 40 60 / .32); background: conic-gradient(var(--lemon) calc(var(--left, 1) * 360deg), #fff 0); translate: 0 -7px; transition: translate .08s, box-shadow .08s; }
+/* 내리기 자리. 흔들기는 그 위(좁은 화면은 겹치지 않게 떠서) */
+#act { grid-area: drop; justify-self: end; align-self: end; position: relative; display: grid; justify-items: end; gap: 16px; }
+#shake { height: 44px; display: flex; align-items: center; gap: 7px; padding: 0 7px 0 13px; border-radius: 11px; background: var(--paper); box-shadow: 0 3px 2px rgb(38 40 60 / .3); font: 400 17px/1 var(--display); white-space: nowrap; transition: opacity .2s; }
+#shakes { min-width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; background: var(--mint); font: inherit; font-variant-numeric: tabular-nums; }
+#shake:active:not([aria-disabled="true"]) { translate: 0 2px; box-shadow: 0 1px 1px rgb(38 40 60 / .3); }
+#shake[aria-disabled="true"] { opacity: .45; cursor: default; }
+#drop { width: 148px; aspect-ratio: 1; border-radius: 50%; color: #fff; display: grid; place-content: center; gap: 5px; position: relative; isolation: isolate; box-shadow: 0 7px 0 #95230f, 0 10px 4px 5px rgb(38 40 60 / .32); background: conic-gradient(var(--lemon) calc(var(--left, 1) * 360deg), #fff 0); translate: 0 -7px; transition: translate .08s, box-shadow .08s; }
 #drop::before { content: ""; position: absolute; inset: 9px; border-radius: 50%; background: var(--tomato); z-index: -1; }
 #drop > span { font: 400 33px/1 var(--display); }
 #drop:active, #drop.down { translate: 0 -1px; box-shadow: 0 1px 0 #95230f, 0 4px 3px 5px rgb(38 40 60 / .3); }
@@ -94,10 +100,17 @@ kbd { font: 700 15px/1 inherit; font-family: inherit; text-align: center; backgr
   #joy { display: block; align-self: end; }
   #drop { width: 116px; }
   #drop > span { font-size: 26px; }
+  #shake { position: absolute; right: 0; bottom: calc(100% + 10px); }
   #timer { width: 108px; align-self: center; padding: 7px 9px 9px; font-size: 13px; } #time { font-size: 44px; } #timer i { height: 5px; margin-top: 4px; }
   #keys { display: none; }
 }
 @media (orientation: portrait) and (max-width: 374px) { #joy { width: 114px; } #drop { width: 108px; } #tools { gap: 5px; } #timer { width: 102px; } #time { font-size: 40px; } #scoreNum { font-size: 24px; } #score { padding-left: 34px; padding-right: 12px; } #inset { width: 88px; height: 82px; } }
+/* 덜 길쭉한 휴대폰은 내리기 위가 기계의 3D 내리기 단추라, 흔들기를 레버 위로 */
+@media (orientation: portrait) and (max-width: 599px) and (min-aspect-ratio: 501/1000) {
+  #act { position: static; }
+  #shake { right: auto; left: calc(8px + env(safe-area-inset-left)); bottom: calc(12px + env(safe-area-inset-bottom) + 128px + 10px); }
+}
+@media (orientation: portrait) and (max-width: 374px) and (min-aspect-ratio: 501/1000) { #shake { bottom: calc(12px + env(safe-area-inset-bottom) + 114px + 10px); } }
 /* 기계 아랫부분이 조작 위로 보일 만큼 길면 작은 창을 키워 기계 문 앞에 올린다 */
 @media (max-aspect-ratio: 1/2) { #inset { grid-area: box; width: 146px; height: 132px; } }
 /* 넓은 세로: 위 한 줄, 나머지는 기계 양옆 빈 벽에 */
@@ -116,6 +129,7 @@ kbd { font: 700 15px/1 inherit; font-family: inherit; text-align: center; backgr
   #ui { grid-template: "bar bar bar bar" auto "box box box box" minmax(0, 1fr) "joy inset inset drop" auto / auto 1fr 1fr auto; }
   #box { margin: 0; width: min(100%, (100dvh - 250px) / 1.24); justify-self: center; }
   #joy, #drop { width: 146px; }
+  #shake { position: absolute; right: 0; bottom: calc(100% + 12px); }
   #inset { width: 124px; height: 112px; align-self: end; justify-self: center; }
 }
 
@@ -128,6 +142,7 @@ kbd { font: 700 15px/1 inherit; font-family: inherit; text-align: center; backgr
   #inset { width: 118px; height: 100px; border-width: 4px; border-bottom-width: 22px; }
   #insetLabel { inset: auto 0 -22px; height: 22px; font-size: 13px; }
   #joy { display: block; width: 114px; align-self: end; } #drop { width: 110px; } #drop > span { font-size: 25px; }
+  #shake { position: absolute; right: calc(100% + 8px); bottom: 0; }
   #timer { width: 100px; padding: 7px 9px 9px; font-size: 13px; } #time { font-size: 40px; } #timer i { height: 5px; margin-top: 4px; }
   #keys { display: none; }
   #toast { font-size: 18px; padding: 9px 16px; }

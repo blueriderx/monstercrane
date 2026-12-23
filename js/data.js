@@ -14,6 +14,7 @@ export const LIMITS = {
   machine: { s: range(0.5, 2, 0.01), count: range(1, 80, 1), points: range(1, 1000, 1), w: range(4, 14, 0.1), d: range(3, 10, 0.1), h: range(4, 12, 0.1), grip: range(0.02, 1, 0.01) },
   kinds: range(1, 20, 1), // 한 판에 나오는 몬스터 종류의 최대
   turnSeconds: range(5, 120, 1),
+  shakes: range(0, 5, 1), // 한 판에 기계를 흔들 수 있는 횟수. 0이면 끔
   light: { strength: range(0.1, 3, 0.05) },
   text: { name: 12, note: 80, sign: 12, backdropName: 20 },
   resultUrl: 300,
@@ -132,8 +133,8 @@ export function parseMachines(raw, monsterIds, { preview = false } = {}) {
     return v;
   });
   if (out.value) {
-    const seconds = reader(raw, null, errors).num('turnSeconds', LIMITS.turnSeconds);
-    out.value = { version: 1, turnSeconds: seconds ?? 30, machines: out.value.machines };
+    const top = reader(raw, null, errors), seconds = top.num('turnSeconds', LIMITS.turnSeconds), shakes = raw.shakes === undefined ? 2 : top.num('shakes', LIMITS.shakes);
+    out.value = { version: 1, turnSeconds: seconds ?? 30, shakes: shakes ?? 2, machines: out.value.machines };
   }
   return { value: out.value, errors: [...out.errors, ...errors] };
 }
@@ -174,7 +175,7 @@ function resultUrl(raw, r) {
 // ── 게임이 쓰는 살아 있는 목록 ───────────────────────────
 /** 이 버전에 켜진 몬스터. 기본 몬스터에는 dolls.js의 모양이 합쳐져 있다. */
 export let MONSTERS = [];
-/** 켜진 기계. species(나올 몬스터), look(배경), turnSeconds가 붙어 있다. */
+/** 켜진 기계. species(나올 몬스터), look(배경), turnSeconds·shakes가 붙어 있다. */
 export let MACHINES = [];
 export const isRare = (monster) => monster.weight < 0.5;
 const INK = { 불: '#b83a1c', 물: '#1c6296', 풀: '#2b7f42', 전기: '#a62a50', 얼음: '#4f5fae', 바위: '#8a5a22', 바람: '#17777c', 소리: '#6243ab', 달: '#343c8c', 별: '#a8541f' };
@@ -191,7 +192,7 @@ export function applyData(raw, { version = 'code', preview = false, lang = 'ko' 
   const looks = backdrops.value.backdrops, open = machines.value.machines.filter((m) => m.enabled).map((m) => {
     const look = looks.find((b) => b.id === m.backdrop);
     if (!look) console.warn(`데이터: ${m.id} / backdrop / 없는 배경이라 ${looks[0].name}(으)로 바꿨어요`);
-    return { ...local(m), turnSeconds: machines.value.turnSeconds, look: look ?? looks[0], species: list.filter((k) => !m.monsters || m.monsters.includes(k.id)) };
+    return { ...local(m), turnSeconds: machines.value.turnSeconds, shakes: machines.value.shakes, look: look ?? looks[0], species: list.filter((k) => !m.monsters || m.monsters.includes(k.id)) };
   }).filter((m) => m.species.length || console.warn(`데이터: ${m.id} / 나올 몬스터가 모두 꺼져 있어 뺐어요`));
   if (!open.length) throw new Error('noMachine');
   MONSTERS = list; MACHINES = open;

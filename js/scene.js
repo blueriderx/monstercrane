@@ -5,7 +5,7 @@ import { RoundedBoxGeometry } from '../lib/three/RoundedBoxGeometry.js';
 import { T, lang } from './lang.js';
 import { loadGlb } from './models.js';
 import { FUR_LAYER, aimSpot, dropShape, hasShape, plushMesh, plushSkins, withAim } from './plush.js';
-import { CLAW_SHAPE, chuteOf } from './sim.js';
+import { CLAW_SHAPE, SHAKE, chuteOf } from './sim.js';
 
 export const FONT = '"Jua"';
 const LEMON = '#ffcf26', TOMATO = '#ea4a2f', GRAPE = '#3a1b4d', PAPER = '#fffaf0';
@@ -460,14 +460,16 @@ export class Stage {
   }
 
   #sync(sim, dt) {
-    const { s, h } = this.m, put = (o, b) => { o.position.copy(b.translation()); o.quaternion.copy(b.rotation()); };
+    // 흔들기: 물리는 기계 기준 좌표라 기계와 그 안의 것을 모두 sway만큼 옮겨 그린다. 집게·실·조준선은 기계(cabinet) 안에 있다
+    const { s, h } = this.m, { x: sx, z: sz } = sim.sway, put = (o, b) => { o.position.copy(b.translation()); o.quaternion.copy(b.rotation()); };
+    this.cabinet.position.set(sx, 0, sz);
     const live = new Set();
     for (const { id, species, body } of [...sim.dolls, ...sim.tray]) {
       live.add(id);
       let mesh = this.dollMeshes.get(id);
       if (!mesh && !hasShape(species)) continue;
       if (!mesh) { mesh = plushMesh(species, this.skins); mesh.userData.species = species.id; mesh.scale.setScalar(s); this.scene.add(mesh); this.dollMeshes.set(id, mesh); }
-      put(mesh, body);
+      put(mesh, body); mesh.position.x += sx; mesh.position.z += sz;
     }
     for (const [id, mesh] of this.dollMeshes) if (!live.has(id)) { this.scene.remove(mesh); this.dollMeshes.delete(id); }
     put(this.hub, sim.hub);
@@ -476,7 +478,7 @@ export class Stage {
     this.#bendCable(new THREE.Vector3(sim.car.x, h, sim.car.z), sim.len);
 
     const aim = sim.state === 'ready' || (sim.state === 'lower' && sim.t < 0.5) ? sim.aim() : null, on = aimSpot.uAimOn;
-    if (aim) aimSpot.uAim.value.set(aim.x, aim.z, aim.y, s);
+    if (aim) aimSpot.uAim.value.set(aim.x + sx, aim.z + sz, aim.y, s); // 재질이 세계 좌표로 그린다
     // 집게에서 조준 표시까지 내려긋는 빨간 실: 앞에서도 앞뒤 거리를 읽게 한다
     this.plumb.visible = on.value > 0.05;
     this.plumb.material.opacity = on.value * 0.55;
@@ -573,6 +575,9 @@ export class Stage {
     return { min: new THREE.Vector3(cx - hx, 0, cz - hz), max: new THREE.Vector3(cx + hx, 1.2 * s, cz + hz), yaw: 0, pitch: Math.PI / 2 - 0.001 };
   }
 
+  /** 흔든 느낌: 기계가 밀리는 거리는 작아서 시점을 power(0~1)에 비례해 잠깐 떨게 한다. 모션 줄이기면 render가 건너뛴다. */
+  jolt(power) { this.joltAt = 0; this.joltPower = power; }
+
   /** 한 프레임. inset: 작은 창의 화면 사각형(없으면 null). */
   render(sim, dt, inset, calm) {
     const v = this.view, W = innerWidth, H = innerHeight, r = this.renderer, ease = calm ? 1 : 1 - Math.exp(-dt * 7);
@@ -582,6 +587,11 @@ export class Stage {
     const show = (camera, top) => { if (top) camera.layers.disable(ROOF); else camera.layers.enable(ROOF); };
     this.camera.fov = v.top ? TOP_FOV : FOV; this.insetCamera.fov = v.top ? FOV : TOP_FOV;
     this.frameBox(this.camera, this.rect, W, H, this.#mainBox());
+    if (this.joltAt !== undefined) {
+      const T = SHAKE.time * Math.sqrt(this.m.s), t = (this.joltAt += dt), a = (0.002 + 0.006 * this.joltPower) * (1 - t / T) ** 2 * (this.camera.fov / FOV); // 망원(위에서 보기)이면 같은 각도가 더 크게 보인다
+      if (t >= T) this.joltAt = undefined;
+      else if (!calm) { this.camera.rotateX(a * Math.sin(t * 44)); this.camera.rotateY(a * Math.sin(t * 57 + 1)); this.camera.updateMatrixWorld(); }
+    }
     show(this.camera, v.top);
 
     if (inset && (!this.mobile || this.frame % 3 === 0 || this.insetTop !== !v.top)) {

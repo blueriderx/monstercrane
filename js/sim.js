@@ -23,6 +23,15 @@ export const CLAW_SHAPE = {
 const FRICTION = 0.55; // 발가락. 낮출수록 들었다가 잘 놓친다
 const { cableTop } = CLAW_SHAPE;
 
+// 흔들기: 기계가 밀린 거리 = pull·G·T²·P(t/T). P는 다항식이라 같은 씨앗이면 어느 브라우저에서나 끝자리까지 같다(+ - * /, sqrt만 쓴다).
+// P = u²(1-u)⁴(0.3-u)(0.6-u): 시작과 끝에서 위치·속도가 0이고 갈수록 작아지며 1.5번 왕복한다. 가속도 P''의 최댓값을 1로 맞춘다.
+export const SHAKE = { time: 0.8, weak: 1.2, strong: 2 }; // time: 걸리는 초(x √s), weak~strong: 가장 센 가속도(G 배수)의 범위
+const polyMul = (a, b) => { const out = Array(a.length + b.length - 1).fill(0); a.forEach((x, i) => b.forEach((y, j) => { out[i + j] += x * y; })); return out; };
+const poly = (c, u) => c.reduceRight((n, k) => n * u + k, 0);
+const SWING = [[0, 0, 1], [1, -1], [1, -1], [1, -1], [1, -1], [0.3, -1], [0.6, -1]].reduce(polyMul);
+const SWING2 = SWING.slice(2).map((c, i) => c * (i + 2) * (i + 1));
+const SWING_PEAK = Array.from({ length: 401 }, (_, i) => Math.abs(poly(SWING2, i / 400))).reduce((a, b) => (a > b ? a : b));
+
 function rng(seed) { // mulberry32
   let a = seed >>> 0;
   return () => {
@@ -42,11 +51,16 @@ export function chuteOf(m) {
 
 export class Sim {
   #respawn = [];
+  #shakeAt; // 흔들기 시작 뒤 지난 초. 쉬는 때 undefined
+  #shakeDir;
+  #shakePull;
+  #shakeRand; // 흔들기 전용. 판의 난수열과 따로 두어야 흔들지 않은 판이 그대로다
 
   /** machine: data.js의 MACHINES 하나(크기·species·turnSeconds). */
   constructor(machine, seed = 1) {
     this.m = machine;
     this.rand = rng(seed);
+    this.#shakeRand = rng(seed ^ 0x5bd1e995);
     this.chute = chuteOf(machine);
     this.input = { x: 0, z: 0 };
     this.events = []; // {type, ...} — 읽는 쪽이 비운다
@@ -59,6 +73,8 @@ export class Sim {
     this.topLen = 0.35 * s;
     this.car = { x: 0, z: 0, vx: 0, vz: 0 };
     this.len = this.topLen;
+    this.sway = { x: 0, z: 0 }; // 흔들기로 기계가 밀린 거리. 화면이 기계를 이만큼 옮겨 그린다
+    this.shakesLeft = this.m.shakes;
 
     this.world = new RAPIER.World({ x: 0, y: -G, z: 0 });
     this.world.timestep = DT;
@@ -188,7 +204,7 @@ export class Sim {
     // 채우는 동안 집게는 인형과 부딪히지 않는다. 떨어지던 인형이 걸리면 공짜 당첨이 된다
     if (name === 'filling' || name === 'ready') for (const { body } of [{ body: this.hub }, ...this.fingers]) for (let i = 0; i < body.numColliders(); i++) body.collider(i).setCollisionGroups(group(CLAW, name === 'filling' ? WALL : DOLL | WALL));
     if (name === 'lower') this.collect(); // 나오는 곳은 다음 판을 시작할 때 비운다
-    if (name === 'ready') { this.timeLeft = this.m.turnSeconds; this.turnWins = 0; this.lifted = this.timing = this.touched = false; }
+    if (name === 'ready') { this.timeLeft = this.m.turnSeconds; this.turnWins = 0; this.lifted = this.timing = this.touched = false; this.shakesLeft = this.m.shakes; }
     this.events.push({ type: 'state', state: name });
   }
 
@@ -200,6 +216,36 @@ export class Sim {
     return true;
   }
 
+  /** 기계를 흔든다. 방향(360도)과 힘은 흔들기 난수열이 정해 플레이어가 미리 알 수 없다. 조준하는 동안 한 판에 shakes번, 흔드는 중에는 안 된다. */
+  shake() {
+    if (this.state !== 'ready' || this.shakesLeft <= 0 || this.#shakeAt !== undefined) return false;
+    const r = this.#shakeRand;
+    let x, z, n;
+    do { x = 2 * r() - 1; z = 2 * r() - 1; n = x * x + z * z; } while (n > 1 || n < 0.01); // 원 안의 점(sin/cos 없이)
+    n = Math.sqrt(n);
+    const power = r();
+    this.#shakeDir = { x: x / n, z: z / n };
+    this.#shakePull = SHAKE.weak + (SHAKE.strong - SHAKE.weak) * power;
+    this.#shakeAt = 0;
+    this.shakesLeft--;
+    this.timing = true; // 레버를 움직인 것처럼 시간이 흐른다
+    this.events.push({ type: 'shake', power });
+    return true;
+  }
+
+  /** 기계 가속도의 반대로 움직이는 몸 모두에 관성력을 준다. 유리 상자는 그대로 두고 안을 미는 것과 같다. */
+  #shake() {
+    if (this.#shakeAt === undefined) return;
+    const T = SHAKE.time * Math.sqrt(this.m.s), u = (this.#shakeAt += DT) / T, dir = this.#shakeDir;
+    if (u >= 1) { this.#shakeAt = undefined; this.sway = { x: 0, z: 0 }; return; }
+    const pull = this.#shakePull * G / SWING_PEAK, x = pull * T * T * poly(SWING, u), a = pull * poly(SWING2, u);
+    this.sway = { x: x * dir.x, z: x * dir.z };
+    for (const body of [this.hub, ...this.fingers.map((f) => f.body), ...this.dolls.map((d) => d.body)]) {
+      const k = -body.mass() * a * DT; // 질량 비례라 배율 s의 s³ 규칙을 그대로 따른다
+      body.applyImpulse({ x: k * dir.x, y: 0, z: k * dir.z }, true);
+    }
+  }
+
   /** 실제 경과 시간을 넣으면 고정 간격으로 나눠 돈다. 탭 복귀처럼 긴 공백은 버린다. */
   advance(seconds) {
     this.acc += Math.min(seconds, 0.05); // 20fps 아래에서는 게임이 느려질 뿐 계산이 밀리지 않는다
@@ -209,6 +255,7 @@ export class Sim {
   step() {
     this.t += DT;
     this.#control();
+    this.#shake();
     this.#cable();
     this.world.step();
     this.#watchDolls();

@@ -11,6 +11,7 @@ A 3D claw machine game that runs in the browser. Grab one of 20 plush monsters w
 ## How to play
 - Move: the on-screen lever, the red lever on the machine, arrow keys or WASD
 - Drop: the Drop button, the red button on the machine, or Space
+- Shake: the Shake button or `X`, twice per turn (set in the admin page; 0 turns it off). Which way and how hard is random each time, and shaking starts the clock.
 - Camera: drag to turn, pinch or scroll to zoom, `C` for the top view
 - The claw drops by itself 30 seconds after your first move.
 

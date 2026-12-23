@@ -17,7 +17,7 @@ node test/sim.mjs rules                         # 불변 조건과 데이터 검
 ## 데이터 흐름
 `data/*.json` → `js/data.js`(검사, `MONSTERS`·`MACHINES`) → `sim.js`(물리) · `scene.js`(그림) · `main.js`(화면).
 - 이름·속성·설명·등장 비중·기계·배경은 JSON에만 있다. 기본 몬스터의 **모양과 충돌체**는 `js/dolls.js`에 있다.
-- `MACHINES`의 각 기계에는 `species`(나올 몬스터), `look`(배경), `turnSeconds`가 붙어 있다. `new Sim(machine, seed)`는 이것만 본다.
+- `MACHINES`의 각 기계에는 `species`(나올 몬스터), `look`(배경), `turnSeconds`·`shakes`(한 판 흔들기 횟수, 0이면 단추·키 안내·도움말 문구가 없다)가 붙어 있다. `new Sim(machine, seed)`는 이것만 본다.
 - `data/game.json`: 기본 버전 `default`, 처음 열 기계 `machine`, 플레이어의 "기계 바꾸기" 허용 `choose`(지금 false: 단추와 고르기 창이 없다). 파일이 없거나 깨지면 `code`, `mid`, `false`.
 - 버전은 주소의 `?version=code|blender` → `default` 순서로 `main.js` 첫머리에서 한 번 정한다. 미리보기도 같은 주소 값을 쓴다.
 - `machines[].kinds`: 한 판에 넣는 종류 수(기본 9). 판마다 `sim.js`의 `#choose`가 비중대로 골라, 여러 판을 하면 20종이 고르게 나온다. 희귀 비중은 종류 수와 상관없이 그대로다.
@@ -64,6 +64,7 @@ node test/sim.mjs rules                         # 불변 조건과 데이터 검
 - 무게·힘은 배율 `s`에 맞춰 `s**3`, `s**4`로 커진다. 새 힘을 넣을 때 이 비례를 지킨다.
 - 인형을 집게에 붙이거나 난수로 성공을 정하지 않는다.
 - 고정 간격 1/120초. 한 프레임에 0.05초까지만 따라잡는다. 늘리면 느린 기기에서 계산이 밀린다.
+- 흔들기(`sim.shake()`)는 기계 가속도의 반대 관성력(질량 비례)을 인형·집게에 주는 것뿐이다. 세기는 `sim.js`의 `SHAKE`(가속도 G 배수 범위). 방향·힘은 판 씨앗의 흔들기 전용 난수열에서 나오고 가속도·`sway`는 `+ - * /`와 `Math.sqrt`로만 계산한다(같은 씨앗이면 어느 브라우저에서나 같은 흔들림). 다른 난수열이나 수학 함수를 섞지 않는다. 세기를 바꾸면 `node test/sim.mjs <기계> 16 --shake`로 성공률을 본다. 화면은 `sim.sway`만큼 기계(`cabinet`)·인형·조준 고리를 옮겨 그리고, 시점 떨림(`stage.jolt`)은 모션 줄이기면 없다.
 
 ## 건드리면 깨지기 쉬운 곳
 - `plush.js` 털 알파: three 기본 `alphaToCoverage` 식으로 되돌리면 털이 모래처럼 뚫린다. 직접 계산한 식을 유지한다.

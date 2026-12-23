@@ -56,9 +56,9 @@
   <div id="box"></div>
   <div id="pad">
     <div id="joy" role="group" data-label="joystick"><i></i></div>
-    <button id="drop" type="button"><span data-t="drop"></span></button>
+    <div id="act"><button id="shake" class="shake" type="button"><span data-t="shake"></span> <b id="shakes">2</b></button><button id="drop" type="button"><span data-t="drop"></span></button></div>
   </div>
-  <p id="keys"><kbd data-t="arrows"></kbd> <span data-t="move"></span> <kbd data-t="space"></kbd> <span data-t="drop"></span> <kbd>C</kbd> <span data-t="topView"></span> <span><kbd data-t="dragKey"></kbd> <kbd>Q</kbd> <kbd>E</kbd></span> <span data-t="lookAround"></span></p>
+  <p id="keys"><kbd data-t="arrows"></kbd> <span data-t="move"></span> <kbd data-t="space"></kbd> <span data-t="drop"></span> <kbd class="shake">X</kbd> <span class="shake" data-t="shake"></span> <kbd>C</kbd> <span data-t="topView"></span> <span><kbd data-t="dragKey"></kbd> <kbd>Q</kbd> <kbd>E</kbd></span> <span data-t="lookAround"></span></p>
   <p id="toast" aria-hidden="true"></p>
 </main>
 
@@ -70,7 +70,7 @@
   <h2 id="helpTitle" data-t="title"></h2>
   <ol>
     <li><b data-t="aim"></b> <span class="touch" data-t="aimTouch"></span><span class="mouse" data-t="aimMouse"></span> <span data-t="aimRest"></span></li>
-    <li><b data-t="drop"></b> <span data-t="dropHelp"></span></li>
+    <li><b data-t="drop"></b> <span data-t="dropHelp"></span> <span class="shake" data-t="shakeHelp"></span></li>
     <li><b data-t="keep"></b> <span data-t="keepHelp"></span></li>
   </ol>
   <button type="button" class="go" data-close data-t="start"></button>

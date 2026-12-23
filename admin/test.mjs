@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ID_PATTERN, LIMITS, applyData, parseGame } from '../js/data.js';
+import { ID_PATTERN, LIMITS, applyData, parseGame, parseMachines } from '../js/data.js';
 import { FORMAT, combine, diff, filesOf, isEmpty, merge } from '../js/custom.js';
 import { LIMIT, checkUpload, inspectGlb, machineInfo, sniff } from './checks.js';
 import { fitColliders } from './fit.js';
@@ -37,6 +37,21 @@ const clone = structuredClone;
   const g = diff('game', base.game, { ...base.game, machine: 'big' });
   assert.deepEqual(merge('game', base.game, g), { ...base.game, machine: 'big' });
   ok('바꾼 항목만 저장, 공개본이 바뀌면 손대지 않은 항목은 새 값');
+}
+
+// ── 흔들기 횟수: 저장·내려받기에 남고, 칸이 없는 옛 저장·옛 공개본은 2 ──
+{
+  const ids = base.monsters.monsters.map((k) => k.id);
+  const edited = clone(base.machines); edited.shakes = 0;
+  const d = diff('machines', base.machines, edited);
+  assert.equal(d.top.shakes, 0); assert.equal(merge('machines', base.machines, d).shakes, 0);
+  assert.equal(JSON.parse(formatJson(merge('machines', base.machines, d))).shakes, 0);
+  const old = clone(base.machines); delete old.shakes;
+  assert.equal(merge('machines', base.machines, diff('machines', old, { ...old, turnSeconds: 20 })).shakes, base.machines.shakes, '옛 저장에는 shakes 칸이 없다');
+  assert.equal(parseMachines(old, ids).value.shakes, 2);
+  assert.equal(parseMachines({ ...old, shakes: 5 }, ids).value.shakes, 5);
+  assert.ok(parseMachines({ ...old, shakes: 9 }, ids).errors.some((e) => e.field === 'shakes'));
+  ok('흔들기 횟수 저장·내려받기, 옛 저장은 2');
 }
 
 // ── 게임이 읽을 데이터: 올린 파일은 blob: 주소, 깨졌으면 errors ──

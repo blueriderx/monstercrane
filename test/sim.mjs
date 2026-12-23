@@ -4,6 +4,7 @@
 // node test/sim.mjs species [몬스터 id] [배치 수]   기계를 한 종으로만 채워 종마다 난이도를 본다 (--machine <기계 id>, 기본은 mid)
 // node test/sim.mjs rules                불변 조건만
 // --data <폴더>  그 폴더의 json으로 시험   --json  결과를 한 줄 JSON으로(성공률이 범위를 벗어나도 실패로 끝내지 않는다)
+// --shake  매 판 조준 전에 두 번 흔든다
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -12,12 +13,13 @@ import { MACHINES, MONSTERS, ELEMENTS, LIMITS, applyData, isRare, loadData, load
 import { NO_MODEL, SPECIES } from '../js/dolls.js';
 import { TEXT, pickLang } from '../js/lang.js';
 import { parseSave } from '../js/save.js';
-import { DT, Sim, initPhysics } from '../js/sim.js';
+import { DT, SHAKE, Sim, initPhysics } from '../js/sim.js';
 
 const args = process.argv.slice(2), take = (name) => { const i = args.indexOf(name); return i < 0 ? undefined : args.splice(i, 2)[1]; };
 const json = args.includes('--json'); if (json) args.splice(args.indexOf('--json'), 1);
+const shaking = args.includes('--shake'); if (shaking) args.splice(args.indexOf('--shake'), 1);
 const folder = resolve(take('--data') ?? join(dirname(import.meta.filename), '../data')), home = take('--machine'), version = take('--version'), only = args[0], PER_LAYOUT = 6;
-const pass = ['--data', folder, ...(json ? ['--json'] : []), ...(home ? ['--machine', home] : []), ...(version ? ['--version', version] : [])];
+const pass = ['--data', folder, ...(json ? ['--json'] : []), ...(shaking ? ['--shake'] : []), ...(home ? ['--machine', home] : []), ...(version ? ['--version', version] : [])];
 const readJson = (name) => JSON.parse(readFileSync(join(folder, `${name}.json`), 'utf8'));
 await loadData({ read: readJson, version });
 await initPhysics(readFileSync(join(import.meta.dirname, '../lib/rapier/rapier.wasm')));
@@ -58,6 +60,13 @@ function untilReady(sim, limit = 30) {
   assert.fail(`${limit}초 안에 ready로 돌아오지 않음: ${sim.state}`);
 }
 
+/** 한 번 흔들고 끝날 때까지 돌린다. */
+function shakeOut(sim) {
+  assert(sim.shake(), 'ready에서 흔들기');
+  for (let i = 0; i <= SHAKE.time * Math.sqrt(sim.m.s) / DT + 1; i++) { sim.step(); if (i % 12 === 0) check(sim); }
+  assert.deepEqual(sim.sway, { x: 0, z: 0 }, '흔들기가 끝나면 제자리');
+}
+
 /** 위에 드러나 있고 집게가 닿는 인형 가운데 가장 높은 것. */
 function target(sim, tried) {
   const r = sim.reach, c = sim.chute, s = sim.m.s;
@@ -94,10 +103,11 @@ function trial(m, layouts, label = `${m.id.padEnd(5)} ${m.name}`) {
     assert.equal(sim.dolls.length, m.count, '채운 인형 수');
     const tried = new Set();
     for (let i = 0; i < PER_LAYOUT; i++) {
+      const before = sim.dolls.length;
+      if (shaking) { shakeOut(sim); shakeOut(sim); }
       const doll = target(sim, tried);
       if (!doll) break;
       tried.add(doll.id);
-      const before = sim.dolls.length;
       aimAt(sim, doll);
       const t0 = process.cpuUsage().user, log = untilReady(sim), won = log.filter((e) => e.type === 'win');
       steps++; slowest = Math.max(slowest, (process.cpuUsage().user - t0) / 1000);
@@ -149,6 +159,44 @@ if (!only || only === 'rules') {
   for (let i = 0; i < (limit + 0.1) / DT; i++) sim.step();
   assert.equal(sim.state, 'lower', '시간이 다 되면 자동 하강');
   untilReady(sim);
+
+  // 흔들기: ready에서만, 한 판 shakes번, 흔드는 중에는 안 된다. 같은 씨앗·같은 걸음이면 같은 결과, 인형은 상자 안에 남는다
+  const swayAt = (k) => { for (let i = 0; i < 10; i++) k.step(); const { x, z } = k.sway, n = Math.hypot(x, z); return { x: x / n, z: z / n }; };
+  const shaken = (seed, wait) => {
+    const k = new Sim(usual, seed);
+    assert(!k.shake(), '채우는 중에는 못 흔든다');
+    untilReady(k, 6);
+    for (let i = 0; i < wait; i++) k.step();
+    assert.equal(k.shakesLeft, usual.shakes);
+    const dirs = [], powers = [];
+    for (let j = 0; j < usual.shakes; j++) {
+      assert(k.shake(), 'ready에서 흔들기'); assert(!k.shake(), '흔드는 중에는 다시 못 흔든다');
+      powers.push(k.events.filter((e) => e.type === 'shake').at(-1).power);
+      dirs.push(swayAt(k));
+      for (let i = 0; i < 1.2 / DT; i++) { k.step(); if (i % 12 === 0) check(k); }
+      assert.deepEqual(k.sway, { x: 0, z: 0 }, '흔들기가 끝나면 제자리');
+    }
+    assert(k.timing, '흔들면 시간이 흐른다');
+    assert(!k.shake() && k.shakesLeft === 0, '한 판에 shakes번까지');
+    for (let i = 0; i < 1 / DT; i++) k.step();
+    check(k); assert(!k.held(), `흔든 뒤 집게에 인형이 걸렸다(seed ${seed})`);
+    assert(powers.every((p) => p >= 0 && p <= 1) && powers[0] !== powers[1], '힘은 0~1, 첫째와 둘째가 다르다');
+    assert(Math.abs(dirs[0].x * dirs[1].z - dirs[0].z * dirs[1].x) > 1e-3 || dirs[0].x * dirs[1].x < 0, '첫째와 둘째의 방향이 다르다');
+    k.drop(); untilReady(k); assert.equal(k.shakesLeft, usual.shakes, '다음 판에는 다시 채운다');
+    const at = k.dolls.map(({ body }) => body.translation());
+    k.dispose();
+    return [at, powers];
+  };
+  assert.deepEqual(shaken(5, 30), shaken(5, 30), '같은 씨앗·같은 걸음이면 같은 결과');
+  for (let seed = 1; seed <= 3; seed++) shaken(seed, 0);
+  { const off = new Sim({ ...usual, shakes: 0 }); untilReady(off, 6); assert(!off.shake(), 'shakes 0이면 끔'); off.dispose(); }
+  // 여러 씨앗에서 방향은 사방으로, 힘은 고르게
+  const quarter = [0, 0, 0, 0]; let power = 0;
+  for (let seed = 1; seed <= 200; seed++) {
+    const k = new Sim({ ...usual, count: 0, species: [] }, seed); untilReady(k, 6); k.shake();
+    power += k.events.at(-1).power; const { x, z } = swayAt(k); quarter[(x > 0 ? 1 : 0) + (z > 0 ? 2 : 0)]++; k.dispose();
+  }
+  assert(quarter.every((n) => n > 30) && Math.abs(power / 200 - 0.5) < 0.1, `방향이 한쪽으로 몰린다 ${quarter}, 힘 평균 ${power / 200}`);
 
   // 채우다가 집게에 걸린 인형 없이 시작한다
   for (let seed = 1000; seed < 1020; seed++) { const k = new Sim(usual, seed); untilReady(k, 6); assert(!k.held(), `시작부터 집게에 인형이 있다(seed ${seed})`); k.dispose(); }
@@ -214,6 +262,9 @@ if (!only || only === 'rules') {
   const box = (patch, known = ids) => parseMachines({ ...rawMachines, machines: [{ ...rawMachines.machines[0], ...patch }] }, known);
   for (const patch of [{ w: 1 }, { count: 0 }, { count: 1.5 }, { kinds: 0 }, { kinds: 2.5 }, { kinds: 21 }, { s: 2 }, { count: 80, w: 5, d: 4, h: 4.5 }, { count: 75 }, { colors: { body: 'red', roof: '#ffffff', panel: '#ffffff' } }, { monsters: [] }, { monsters: ['nobody'] }, { model: 'models/custom/x.glb' }, { backdrop: null }]) assert.equal(box(patch).value.machines.length, 0, JSON.stringify(patch));
   assert.equal(box({ kinds: undefined }).value.machines[0].kinds, 9);
+  const shakesOf = (shakes) => parseMachines({ ...rawMachines, shakes }, ids);
+  assert.deepEqual([shakesOf(undefined), shakesOf(0)].map((r) => [r.value.shakes, r.errors.length]), [[2, 0], [0, 0]]);
+  for (const bad of [6, -1, 1.5, '2', null]) { const r = shakesOf(bad); assert.equal(r.value.shakes, 2); assert.deepEqual(r.errors.map((e) => e.field), ['shakes'], String(bad)); }
   const partly = box({ monsters: [ids[0], 'nobody'] }); assert.deepEqual(partly.value.machines[0].monsters, [ids[0]]); assert.equal(partly.errors.length, 1);
   assert.equal(parseBackdrops({ version: 1, backdrops: [{ id: 'park', name: '공원', type: 'image', file: 'assets/backdrop/park.webp' }, { id: 'bad', name: '나쁨', type: 'image', file: 'assets/backdrop/x.svg' }] }).value.backdrops.length, 1);
   const names = (lang, en) => { applyData({ monsters: { version: 1, monsters: [{ ...raw.monsters[0], en }] }, machines: rawMachines, backdrops: readJson('backdrops') }, { lang }); return [MONSTERS[0].name, MONSTERS[0].note]; };
@@ -253,6 +304,6 @@ if (!only || only === 'rules') {
   // 추가한 모델의 충돌체로도 집힌다
   const fox = new Sim({ ...usual, species: [{ ...custom, colliders: [{ type: 'ball', p: [0, 0.2, 0], r: 0.42 }, { type: 'capsule', a: [0, -0.4, 0], b: [0, -0.1, 0], r: 0.3 }] }] }, 7);
   untilReady(fox, 6); fox.drop(); untilReady(fox); fox.dispose();
-  say('불변 조건 통과: 타이머 자동 하강, 1회 집계, 한 판의 종류 수와 비중, 재충전, 이탈 복구, 저장값 복구, 데이터 검사, 두 언어 문구');
+  say('불변 조건 통과: 타이머 자동 하강, 흔들기, 1회 집계, 한 판의 종류 수와 비중, 재충전, 이탈 복구, 저장값 복구, 데이터 검사, 두 언어 문구');
 }
 if (json) console.log(JSON.stringify({ results }));

@@ -36,6 +36,7 @@ function refreshHud() {
   $('soundBtn').setAttribute('aria-label', save.sfx ? T.soundOff : T.soundOn);
   $('soundBtn').title = $('soundBtn').getAttribute('aria-label');
   text($('insetLabel'), stage.view.top ? T.frontView : T.topView);
+  for (const el of document.querySelectorAll('.shake')) el.hidden = !machine?.shakes; // 0이면 단추·키 안내·도움말 문구가 모두 없다
 }
 
 // ── 기계 ─────────────────────────────────────────────
@@ -220,6 +221,11 @@ function drop() {
   if (sim.drop()) { stage.press = 1; navigator.vibrate?.(15); }
 }
 $('drop').addEventListener('click', drop);
+function shake() {
+  if (loading || document.querySelector('dialog[open]')) return;
+  sim.shake(); // 소리·떨림은 'shake' 이벤트에서
+}
+$('shake').addEventListener('click', shake);
 
 const joyAt = (e) => { const r = $('joy').getBoundingClientRect(); setStick((e.clientX - r.x - r.width / 2) / (r.width * 0.32), -(e.clientY - r.y - r.height / 2) / (r.height * 0.32)); };
 $('joy').addEventListener('pointerdown', (e) => { if (joyPointer !== null) return; joyPointer = e.pointerId; $('joy').setPointerCapture(e.pointerId); joyAt(e); });
@@ -276,6 +282,7 @@ addEventListener('keydown', (e) => {
   if (MOVE[e.code]) { e.preventDefault(); if (!e.repeat) keys.add(e.code); } // 창이 떠 있을 때부터 눌려 있던 키는 창을 닫아도 집게를 움직이지 않는다
   else if (e.code === 'Space' && !e.target.closest?.('button:not(#drop)')) { e.preventDefault(); $('drop').classList.add('down'); drop(); }
   else if (e.code === 'KeyC') swap();
+  else if (e.code === 'KeyX' && !e.repeat && machine.shakes) shake();
   else if (e.code === 'KeyQ' || e.code === 'KeyE') turn(e.code === 'KeyQ' ? -0.36 : 0.36);
 });
 addEventListener('keyup', (e) => { keys.delete(e.code); if (e.code === 'Space') $('drop').classList.remove('down'); });
@@ -305,6 +312,11 @@ function handle(e) {
       if (e.state === 'ready' && !queue.length) stage.view.goalDip = 0;
       break;
     case 'touch': audio.play('touch', { gain: 0.9 }); break;
+    case 'shake': // 센 흔들기일수록 크고 낮게
+      audio.play('shake', { gain: 0.45 + 0.55 * e.power, rate: 1.2 - 0.4 * e.power });
+      stage.jolt(e.power);
+      if (!still.matches) navigator.vibrate?.(Math.round(25 + 45 * e.power));
+      break;
     case 'bump': audio.play('bump', { gain: Math.min(1, e.power / 10) ** 1.4 * 0.8, rate: 1.5 - near * 0.6, limit: 4 }); break;
     case 'held': say(T.held); audio.play('held'); break;
     case 'slip': say(T.slip); audio.play('slip'); break;
@@ -328,7 +340,7 @@ function placeInset() {
   if (insetAt) {
     r.x = insetAt[0] * innerWidth - r.width / 2; r.y = insetAt[1] * innerHeight - r.height / 2;
     const inside = () => { r.x = Math.max(4, Math.min(innerWidth - r.width - 4, r.x)); r.y = Math.max(4, Math.min(innerHeight - r.height - 4, r.y)); };
-    const others = ['score', 'timer', 'tools', 'joy', 'drop', 'keys'].map((id) => rectOf($(id))).filter((o) => o.width);
+    const others = ['score', 'timer', 'tools', 'joy', 'shake', 'drop', 'keys'].map((id) => rectOf($(id))).filter((o) => o.width);
     inside();
     for (let turn = 0; turn < 4; turn++) for (const o of others) {
       const push = [[o.x - 6 - r.width - r.x, 0], [o.x + o.width + 6 - r.x, 0], [0, o.y - 6 - r.height - r.y], [0, o.y + o.height + 6 - r.y]]; // 왼쪽, 오른쪽, 위, 아래로
@@ -396,6 +408,12 @@ function tick(now) {
   text($('time'), state === 'ready' ? sec : '–');
   $('ui').style.setProperty('--left', state === 'ready' ? (timeLeft / machine.turnSeconds).toFixed(3) : 0);
   $('drop').setAttribute('aria-disabled', state !== 'ready');
+  if (machine.shakes) {
+    const left = sim.shakesLeft; // 판이 시작될 때(ready) 다시 채워진다
+    text($('shakes'), left);
+    $('shake').setAttribute('aria-disabled', state !== 'ready' || !left || !!(sim.sway.x || sim.sway.z));
+    if ($('shake').getAttribute('aria-label') !== T.shakeLeft(left)) $('shake').setAttribute('aria-label', T.shakeLeft(left));
+  }
   const clock = state !== 'ready' ? 'off' : timing && sec <= 5 ? 'hurry' : '';
   if ($('timer').className !== clock) $('timer').className = clock;
   if (state === 'ready' && timing && sec <= 5 && sec > 0 && sec !== lastTick) audio.play('tick');
@@ -447,7 +465,7 @@ try {
   ui.hidden = false;
   booting();
   const watch = new ResizeObserver(() => { stage.layout = null; }); // 글이 들어와 윗줄 높이가 바뀌면 작은 창 자리도 다시 잰다
-  for (const id of ['timer', 'score', 'tools']) watch.observe($(id));
+  for (const id of ['timer', 'score', 'tools', 'shake']) watch.observe($(id));
   if (!save.seenHelp) openDialog($('help'));
   requestAnimationFrame(tick);
 } catch (e) {
