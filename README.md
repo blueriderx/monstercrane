@@ -33,6 +33,14 @@ node test/sim.mjs species    # success rate per monster
 
 Notes on code structure and pitfalls are in [CLAUDE.md](CLAUDE.md) (Korean).
 
+## Made with Claude Code
+This game was built with [Claude Code](https://claude.com/claude-code), Anthropic's coding agent. A person set the direction in conversation, made the design decisions and reviewed the results; Claude Code did the hands-on work:
+
+- **Code**: the claw physics, rendering, admin page and tests
+- **Monsters and machines**: modeled in code, or with Python scripts that run Blender in the background ([tools/blender](tools/blender)). No image or 3D model generator was used.
+- **Music**: synthesized in code. The sound effects are Kenney's.
+- **Checking**: separate agents built and reviewed the game, playing it in a real browser and running hundreds of simulated grabs to tune the success rate
+
 ## Credits and licenses
 | What | License |
 |---|---|
