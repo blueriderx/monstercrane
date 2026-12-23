@@ -1,8 +1,8 @@
 // 몬스터 모양 보기: 모델과 "집게가 닿는 모양"을 겹쳐 그린다. 끌기·화살표 키로 돌리고 휠로 당긴다.
 import * as THREE from 'three';
-import { RoomEnvironment } from '/lib/three/RoomEnvironment.js';
-import { GLTFLoader } from '/lib/three/loaders/GLTFLoader.js';
-import { FUR_LAYER, plushMesh, plushSkins } from '/js/plush.js';
+import { RoomEnvironment } from '../lib/three/RoomEnvironment.js';
+import { GLTFLoader } from '../lib/three/loaders/GLTFLoader.js';
+import { FUR_LAYER, plushMesh, plushSkins } from '../js/plush.js';
 
 const TEAL = '#2f9d97', LEMON = '#ffcf26';
 const loader = new GLTFLoader();
@@ -15,9 +15,9 @@ export function placement({ scale = 1, rotate = [0, 0, 0], offset = [0, 0, 0] } 
 
 /** 파일을 새로 읽는다(브라우저가 기억한 옛 파일을 쓰지 않게). */
 export async function loadModel(file) {
-  const res = await fetch(file.startsWith('blob:') ? file : '/' + file, { cache: 'no-store' });
+  const res = await fetch(file.startsWith('blob:') ? file : new URL(`../${file}`, import.meta.url), { cache: 'no-cache' });
   if (!res.ok) throw new Error(`${file} 을 읽지 못했어요`);
-  const gltf = await loader.parseAsync(await res.arrayBuffer(), '/');
+  const gltf = await loader.parseAsync(await res.arrayBuffer(), '');
   gltf.scene.updateMatrixWorld(true);
   return gltf.scene;
 }

@@ -11,7 +11,10 @@ const $ = (id) => document.getElementById(id);
 const ui = $('ui'), canvas = $('view');
 /** 관리 화면이 같은 출처에서 품고 있을 때만 미리보기다. 링크로 열면 보통 게임이 된다. */
 const query = new URLSearchParams(location.search), preview = query.has('preview') && parent !== window && (() => { try { return parent.location.origin === location.origin; } catch { return false; } })();
-let game = await loadGame();
+// 관리 화면에서 이 브라우저에 저장한 설정(js/custom.js). 표시가 없으면 아무것도 더 받지 않는다. 깨졌으면 원래 설정으로 연다
+const marked = !preview && (() => { try { return !!localStorage.getItem('monstercrane.custom'); } catch { return false; } })();
+const custom = marked ? await import('./custom.js').then((m) => m.customReader()).catch((e) => { console.warn('저장한 설정을 쓰지 않고 원래 설정으로 엽니다.', e); return null; }) : null;
+let game = await loadGame(custom ?? undefined);
 // 주소의 ?version=(blender/ 입구도 이것을 붙여 보낸다) → data/game.json의 기본값. 정해질 때까지는 어느 버전이든 같은 '불 켜는 중' 화면이다
 const version = VERSIONS.find((v) => v === query.get('version')) ?? game.default;
 const save = preview ? { ...parseSave(null), seenHelp: true } : load(version), still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -35,10 +38,7 @@ function refreshHud() {
     $(id).setAttribute('aria-label', T[key]);
     $(id).title = T.toggle(T[key], save[key]);
   }
-  const v = stage.view;
-  for (const b of $('views').querySelectorAll('[data-yaw]')) b.setAttribute('aria-pressed', !v.top && Math.abs(v.goalYaw - b.dataset.yaw) < 0.05);
-  $('zoomBtn').setAttribute('aria-pressed', v.goalZoom > 0);
-  text($('insetLabel'), v.top ? T.frontView : T.topView);
+  text($('insetLabel'), stage.view.top ? T.frontView : T.topView);
 }
 
 // ── 기계 ─────────────────────────────────────────────
@@ -261,8 +261,15 @@ canvas.addEventListener('wheel', (e) => { e.preventDefault(); stage.view.goalZoo
 
 const swap = () => { const v = stage.view; v.top = !v.top; refreshHud(); };
 $('inset').addEventListener('click', swap);
-for (const b of $('views').querySelectorAll('[data-yaw]')) b.addEventListener('click', () => { Object.assign(stage.view, { goalYaw: +b.dataset.yaw, goalPitch: 0.2, top: false }); refreshHud(); });
-$('zoomBtn').addEventListener('click', () => { stage.view.goalZoom = stage.view.goalZoom > 0 ? 0 : 1; refreshHud(); });
+const turn = (d) => { const v = stage.view; if (!v.top) v.goalYaw = Math.max(-1.25, Math.min(1.25, v.goalYaw + d)); };
+// 배경을 두 번 누르면 처음 방향·크기로. 캔버스는 touch-action: none이라 브라우저의 두 번 눌러 확대와 겹치지 않는다
+let tap = null, press = null;
+canvas.addEventListener('pointerdown', (e) => { press = { x: e.clientX, y: e.clientY, t: e.timeStamp }; });
+canvas.addEventListener('pointerup', (e) => {
+  const calm = press && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 10 && e.timeStamp - press.t < 300 && touches.size === 0 && !stage.pick(e.clientX, e.clientY);
+  if (calm && tap && e.timeStamp - tap.t < 350 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 30) { Object.assign(stage.view, { goalYaw: 0, goalPitch: 0.2, goalZoom: 0 }); tap = null; }
+  else tap = calm ? { x: e.clientX, y: e.clientY, t: e.timeStamp } : null;
+});
 
 const MOVE = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1], KeyA: [-1, 0], KeyD: [1, 0], KeyW: [0, 1], KeyS: [0, -1] };
 addEventListener('keydown', (e) => {
@@ -273,6 +280,7 @@ addEventListener('keydown', (e) => {
   if (MOVE[e.code]) { e.preventDefault(); if (!e.repeat) keys.add(e.code); } // 창이 떠 있을 때부터 눌려 있던 키는 창을 닫아도 집게를 움직이지 않는다
   else if (e.code === 'Space' && !e.target.closest?.('button:not(#drop)')) { e.preventDefault(); $('drop').classList.add('down'); drop(); }
   else if (e.code === 'KeyC') swap();
+  else if (e.code === 'KeyQ' || e.code === 'KeyE') turn(e.code === 'KeyQ' ? -0.36 : 0.36);
 });
 addEventListener('keyup', (e) => { keys.delete(e.code); if (e.code === 'Space') $('drop').classList.remove('down'); });
 for (const type of ['blur', 'orientationchange']) addEventListener(type, releaseInput);
@@ -347,10 +355,11 @@ function tick(now) {
   else if (arrived.length && now > nextDress) { stage.changeDoll(arrived.shift()); nextDress = now + 120; }
   const { state, timeLeft, timing } = sim, sec = Math.ceil(timeLeft);
   text($('left'), T.left(sim.dolls.length));
-  text($('time'), state === 'ready' ? sec : machine.turnSeconds);
-  $('drop').style.setProperty('--left', state === 'ready' ? (timeLeft / machine.turnSeconds).toFixed(3) : 0);
+  text($('time'), state === 'ready' ? sec : '–');
+  $('ui').style.setProperty('--left', state === 'ready' ? (timeLeft / machine.turnSeconds).toFixed(3) : 0);
   $('drop').setAttribute('aria-disabled', state !== 'ready');
-  $('drop').classList.toggle('hurry', state === 'ready' && sec <= 5);
+  const clock = state !== 'ready' ? 'off' : timing && sec <= 5 ? 'hurry' : '';
+  if ($('timer').className !== clock) $('timer').className = clock;
   if (state === 'ready' && timing && sec <= 5 && sec > 0 && sec !== lastTick) audio.play('tick');
   lastTick = sec;
   const v = sim.hub.linvel(), move = Math.hypot(sim.car.vx, sim.car.vz) / 2.6;
@@ -387,7 +396,8 @@ $('retry').addEventListener('click', () => location.reload());
 canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); fail(T.errors.graphics); });
 
 try {
-  const rest = Promise.all([preview ? null : loadData({ version, lang }), initPhysics(), document.fonts.load('40px "Jua"', T.title)]);
+  const rest = Promise.all([preview ? null : (custom ? loadData({ version, lang, read: custom, preview: true }).catch((e) => { console.warn('저장한 설정을 쓰지 않고 원래 설정으로 엽니다.', e); return loadData({ version, lang }); }) : loadData({ version, lang })), initPhysics(), document.fonts.load('40px "Jua"', T.title)]);
+  rest.catch(() => {}); // 아래 await rest 에 닿기 전에 거부돼도 Uncaught 가 또 찍히지 않게. 화면은 catch 의 broken 이 띄운다
   const [{ Stage }, { Reveal }] = await Promise.all([import('./scene.js'), import('./reveal.js')]);
   try { stage = new Stage(canvas); } catch (e) { console.warn(e); throw new Error('webgl'); }
   reveal = new Reveal(stage);

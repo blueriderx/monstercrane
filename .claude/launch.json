@@ -3,9 +3,11 @@
   "configurations": [
     {
       "name": "monstercrane",
-      "runtimeExecutable": "node",
+      "runtimeExecutable": "python3",
       "runtimeArgs": [
-        "tools/admin/server.mjs"
+        "-m",
+        "http.server",
+        "5178"
       ],
       "port": 5178
     }

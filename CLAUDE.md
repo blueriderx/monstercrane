@@ -4,7 +4,8 @@
 
 ## 명령
 ```sh
-node tools/admin/server.mjs                     # 게임 http://localhost:5178/ · 관리 http://127.0.0.1:5178/admin/ (빌드 없음)
+python3 -m http.server 5178                     # 게임 http://localhost:5178/ · 관리 http://localhost:5178/admin/ (빌드 없음)
+node admin/test.mjs                             # 관리 화면의 DOM 없는 부분(합치기·깨진 저장값·파일 검사·zip)
 node test/sim.mjs                               # 켜진 기계 모두 + 불변 조건
 node test/sim.mjs mid 16                        # 기계 하나, 배치 16개(96회)
 node test/sim.mjs species [몬스터 id] [배치 수]    # 한 종으로만 채워 난이도 확인. --machine small
@@ -20,7 +21,8 @@ node test/sim.mjs rules                         # 불변 조건과 데이터 검
 - `data/game.json`: 기본 버전 `default`, 처음 열 기계 `machine`, 플레이어의 "기계 바꾸기" 허용 `choose`(지금 false: 단추와 고르기 창이 없다). 파일이 없거나 깨지면 `code`, `mid`, `false`.
 - 버전은 주소의 `?version=code|blender` → `default` 순서로 `main.js` 첫머리에서 한 번 정한다. 미리보기도 같은 주소 값을 쓴다.
 - `machines[].kinds`: 한 판에 넣는 종류 수(기본 9). 판마다 `sim.js`의 `#choose`가 비중대로 골라, 여러 판을 하면 20종이 고르게 나온다. 희귀 비중은 종류 수와 상관없이 그대로다.
-- `parse*`는 서버와 관리 화면도 쓴다. DOM·three·파일 접근을 넣지 않는다.
+- `parse*`는 관리 화면과 `js/custom.js`도 쓴다. DOM·three·파일 접근을 넣지 않는다.
+- 관리 화면(`admin/`, 서버 없음)에서 저장한 설정은 그 브라우저의 IndexedDB에 바꾼 항목만 들어간다. `main.js`는 `localStorage`의 `monstercrane.custom` 표시가 있을 때만 `js/custom.js`를 불러 공개 데이터 위에 덮는다. 검사에 걸리면 원래 설정으로 연다. 표시가 없으면 요청이 늘지 않는다(`rules`의 미리 받기 검사에서 custom.js는 뺀다).
 - 숫자 범위는 `LIMITS` 한 곳. 게임·관리 화면 입력칸·테스트가 같이 쓴다.
 
 ## 두 언어
@@ -47,7 +49,7 @@ node test/sim.mjs rules                         # 불변 조건과 데이터 검
 - 코드 버전은 GLB를 쓰는 항목이 없으면 `GLTFLoader`도 받지 않는다.
 
 ## 몬스터 추가
-- GLB로: 관리 화면을 쓴다. 손으로 할 때는 `models/custom/<id>.glb`를 넣고 `data/monsters.json`에 `model`과 `colliders`를 적는다.
+- GLB로: 관리 화면에서 넣고 게임 탭의 "설정 파일 내려받기"로 받은 zip을 게임 폴더에 푼다. 손으로 할 때는 `models/custom/<id>.glb`를 넣고 `data/monsters.json`에 `model`과 `colliders`를 적는다.
 - 코드로: `js/dolls.js`에 `{ id, tint, ink, parts, patches, face }`를 더하고 `data/monsters.json`에 이름·속성·설명·비중을 적는다. 좌표는 얼굴 +z, 위 +y, 키 약 1.6. 충돌체는 부품에서 저절로 나온다.
 - 둘 다 `node test/sim.mjs species <id> 8`로 15% 넘게 뽑히는지 본다.
 

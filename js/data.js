@@ -1,4 +1,4 @@
-// 게임 데이터(data/*.json) 읽기와 검사. 게임·테스트·관리 화면·관리 서버가 함께 쓴다.
+// 게임 데이터(data/*.json) 읽기와 검사. 게임·테스트·관리 화면이 함께 쓴다.
 // parse* 는 DOM·three·파일을 모르는 순수 함수다. 잘못된 항목만 빼고 이유를 errors에 남긴다.
 import { SPECIES as BUILTIN } from './dolls.js';
 
@@ -16,6 +16,7 @@ export const LIMITS = {
   turnSeconds: range(5, 120, 1),
   light: { strength: range(0.1, 3, 0.05) },
   text: { name: 12, note: 80, sign: 12, backdropName: 20 },
+  resultUrl: 300,
   en: { name: 18, note: 110, sign: 18 }, // 영어는 같은 뜻이라도 길다
 };
 /** 유리 상자는 인형·집게 크기(s)의 이 배수보다 커야 구멍과 집게가 들어간다. */
@@ -148,14 +149,26 @@ export function parseBackdrops(raw, { preview = false } = {}) {
   });
 }
 
-const GAME = { version: 1, default: 'code', machine: 'mid', choose: false };
+const GAME = { version: 1, default: 'code', machine: 'mid', choose: false, result: { url: '' } };
 /** 처음 열 버전·기계와, 플레이어가 그것을 바꿀 수 있는지. 틀린 칸은 그 칸만 처음 값으로 둔다. */
 export function parseGame(raw) {
   if (!isObject(raw) || raw.version !== 1) return { value: null, errors: [{ id: null, field: null, message: 'game 데이터 파일을 읽을 수 없어요' }] };
   const errors = [], r = reader(raw, null, errors);
   const version = VERSIONS.includes(raw.default) ? raw.default : r.bad('default', '기본 버전은 code나 blender여야 해요');
   const machine = typeof raw.machine === 'string' && ID_PATTERN.test(raw.machine) ? raw.machine : r.bad('machine', '처음 열 기계를 골라 주세요');
-  return { value: { version: 1, default: version ?? GAME.default, machine: machine ?? GAME.machine, choose: r.flag('choose', GAME.choose) ?? GAME.choose }, errors };
+  return { value: { version: 1, default: version ?? GAME.default, machine: machine ?? GAME.machine, choose: r.flag('choose', GAME.choose) ?? GAME.choose, result: { url: resultUrl(raw.result, r) } }, errors };
+}
+/** 결과를 받는 주소비면 혼자 하는 게임. https만, 개발용 http://localhost·127.0.0.1은 예외. 누구나 보는 값이라 사용자 이름·비밀번호가 든 주소는 받지 않는다. */
+function resultUrl(raw, r) {
+  if (raw === undefined) return '';
+  const url = isObject(raw) ? raw.url ?? '' : null;
+  if (url === '') return '';
+  let u = null;
+  try { u = typeof url === 'string' && url.length <= LIMITS.resultUrl ? new URL(url) : null; } catch { /* 아래에서 알린다 */ }
+  if (!u) return r.bad('result.url', `${LIMITS.resultUrl}자 안의 https:// 주소여야 해요`) ?? '';
+  if (u.username || u.password) return r.bad('result.url', '주소에 사용자 이름이나 비밀번호를 넣지 마세요') ?? '';
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(u.hostname))) return r.bad('result.url', 'https:// 로 시작하는 주소여야 해요(개발용 http://localhost 는 돼요)') ?? '';
+  return url;
 }
 
 // ── 게임이 쓰는 살아 있는 목록 ───────────────────────────
@@ -190,7 +203,8 @@ export function dropMonster(id) {
 }
 
 const fetchJson = async (name) => {
-  const r = await fetch(new URL(`../data/${name}.json`, import.meta.url), { cache: 'no-cache' });
+  const url = new URL(`../data/${name}.json`, import.meta.url);
+  const r = await fetch(url, { cache: 'no-cache' }).catch(() => new Promise((ok) => setTimeout(ok, 500)).then(() => fetch(url, { cache: 'no-cache' }))); // 연결이 끊기면 한 번 더. HTTP 오류는 그대로
   if (!r.ok) throw new Error('dataMissing');
   return r.json().catch(() => null); // 깨진 파일은 applyData가 안내한다
 };
@@ -201,7 +215,7 @@ export async function loadGame(read = fetchJson) {
   return value ?? GAME;
 }
 /** data/*.json을 읽어 목록을 채운다. node에서는 read(이름)으로 파일을 읽어 넘긴다. */
-export async function loadData({ version, lang, read = fetchJson } = {}) {
+export async function loadData({ version, lang, read = fetchJson, preview = false } = {}) {
   const [monsters, machines, backdrops] = await Promise.all(['monsters', 'machines', 'backdrops'].map(read));
-  applyData({ monsters, machines, backdrops }, { version, lang });
+  applyData({ monsters, machines, backdrops }, { version, lang, preview });
 }

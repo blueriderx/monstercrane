@@ -1,16 +1,19 @@
-// 관리 화면. 저장 전 값(draft)을 고치고, 같은 검사(js/data.js)로 칸 옆에 고칠 곳을 보이고, 서버에 한꺼번에 저장한다.
-import { ELEMENTS, ID_PATTERN, LIMITS, isRare, parseBackdrops, parseGame, parseMachines, parseMonsters, roomFor } from '/js/data.js';
-import { SPECIES, colliders as shapesOf } from '/js/dolls.js';
-import { dollModels, dropParts, loadDolls } from '/js/models.js';
+// 관리 화면(서버 없음). 저장 전 값(draft)을 고치고, 같은 검사(js/data.js)로 칸 옆에 고칠 곳을 보이고,
+// 이 브라우저의 IndexedDB 에 바꾼 항목만 저장한다(js/custom.js). 게임은 그 브라우저에서만 저장한 설정으로 열린다.
+import { ELEMENTS, ID_PATTERN, LIMITS, isRare, parseBackdrops, parseGame, parseMachines, parseMonsters, roomFor } from '../js/data.js';
+import { NO_MODEL, SPECIES, colliders as shapesOf } from '../js/dolls.js';
+import { dollModels, dropParts, loadDolls } from '../js/models.js';
+import { FORMAT, clearSaved, diff, filesOf, isEmpty, merge, readSaved, writeSaved } from '../js/custom.js';
+import { LIMIT, checkUpload, machineInfo } from './checks.js';
+import { formatJson, zip } from './zip.js';
 import { Viewer, autoPlace, loadModel, placement, trianglesOf } from './viewer.js';
 import { fitColliders } from './fit.js';
 
-const TOKEN = document.querySelector('meta[name="admin-token"]').content;
 const $ = (id) => document.getElementById(id);
 const FILES = ['game', 'monsters', 'machines', 'backdrops'];
 const LABEL = { game: '게임', monsters: '몬스터', machines: '기계', backdrops: '배경' };
 const GAME_DEFAULT = { version: 1, default: 'code' }; // data/game.json 이 없을 때(옛 저장 기록 포함)
-const S = { staged: new Map(), blobs: new Map(), machineInfo: {}, version: 'code', saved: {}, versions: {}, draft: {}, files: {}, sel: {}, tab: 'game', lang: 'ko', stage: 'model', bthumbs: new Map(), sizes: {}, errors: {}, pendingDelete: [], scenes: new Map(), info: {}, thumbs: new Map(), shape: -1, overlay: true, trial: null, flow: {} };
+const S = { staged: new Map(), blobs: new Map(), savedFiles: {}, base: {}, hasSaved: false, machineInfo: {}, version: 'code', saved: {}, draft: {}, files: {}, sel: {}, tab: 'game', lang: 'ko', stage: 'model', bthumbs: new Map(), sizes: {}, errors: {}, scenes: new Map(), info: {}, thumbs: new Map(), shape: -1, overlay: true, trial: null, flow: {} };
 const clone = (v) => structuredClone(v);
 const r3 = (x) => Math.round(x * 1000) / 1000;
 
@@ -31,24 +34,24 @@ function h(tag, props = {}, ...kids) {
 let uid = 0;
 const nextId = () => `f${++uid}`;
 
-async function api(method, url, body, raw = false) {
-  const headers = { 'x-admin-token': TOKEN };
-  if (body !== undefined) headers['content-type'] = raw ? 'application/octet-stream' : 'application/json';
-  const res = await fetch(url, { method, headers, body: body === undefined ? undefined : raw ? body : JSON.stringify(body) });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.error ?? `요청이 실패했어요 (${res.status})`), { status: res.status, data });
-  return data;
-}
+/** 게임 폴더 기준 경로 → 주소(로컬이든 공개 주소의 하위 경로든). */
+const at = (p) => new URL(`../${p}`, import.meta.url).href;
+const MIME = { glb: 'model/gltf-binary', png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
 
-// ── 올린 파일(저장 전에는 서버 임시 자리) ──────────────────
+// ── 올린 파일(저장 전에는 이 창의 메모리에만) ──────────────────
+/** 파일을 검사한다. 통과하면 { file(데이터에 적을 경로), blob, warnings, machine, triangles, bytes }. */
+async function upload(kind, id, file) {
+  if (file.size > LIMIT.model) throw new Error(`파일이 너무 큽니다. ${LIMIT.model / 1024 / 1024}MB 까지 올릴 수 있습니다.`);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const up = checkUpload({ kind, id, name: file.name }, bytes, ID_PATTERN);
+  return { ...up, blob: new Blob([bytes], { type: MIME[up.ext] }), bytes: bytes.length };
+}
 /** 올린 파일을 기억하고, 미리보기에 쓸 blob: 주소를 만든다. */
-async function stage(up) {
+function stage(up) {
   const old = S.blobs.get(up.file);
   if (old) URL.revokeObjectURL(old);
-  const res = await fetch(`/api/staged?name=${encodeURIComponent(up.staged)}`, { headers: { 'x-admin-token': TOKEN } });
-  if (!res.ok) throw new Error('올린 파일을 다시 읽지 못했어요. 다시 올려 주세요.');
-  S.staged.set(up.file, up.staged);
-  S.blobs.set(up.file, URL.createObjectURL(await res.blob()));
+  S.staged.set(up.file, up.blob);
+  S.blobs.set(up.file, URL.createObjectURL(up.blob));
 }
 /** 파일 경로 → 지금 보여 줄 주소(저장 전이면 blob:). */
 const urlOf = (file) => S.blobs.get(file) ?? file;
@@ -61,6 +64,7 @@ function withBlobs(file, value) {
   return v;
 }
 const anyDirty = () => FILES.some(isDirty) || S.staged.size > 0;
+let leaving = false; // "처음으로"가 새로 고칠 때는 묻지 않는다
 
 let toastTimer;
 function toast(text, bad = false, ms = 5200) {
@@ -91,7 +95,7 @@ function check() {
     backdrops: parseBackdrops(S.draft.backdrops).errors,
     game: parseGame(S.draft.game).errors,
   };
-  // 시작 기계는 켜진 기계여야 한다(서버도 저장할 때 같은 것을 본다)
+  // 시작 기계는 켜진 기계여야 한다(checks.js 가 브라우저에서 같은 것을 본다)
   const start = S.draft.game?.machine, on = items('machines').filter((m) => m.enabled !== false).map((m) => m.id);
   if (start !== undefined && !on.includes(start)) {
     S.errors.game.push({ id: null, field: 'machine', message: '켜진 기계 중에서 시작 기계를 골라 주세요' });
@@ -100,7 +104,7 @@ function check() {
   for (const m of items('machines')) { const why = m.model && m.model !== 'code' && machineProblem(S.machineInfo[m.model], m); if (why) S.errors.machines.push({ id: m.id, field: 'model', message: why }); }
 }
 
-/** 게임(js/scene.js)이 기계 모델을 버리는 조건. 서버도 저장할 때 같은 조건을 본다. */
+/** 게임(js/scene.js)이 기계 모델을 버리는 조건. 저장할 때 checks.js 가 브라우저에서 같은 조건을 본다. */
 function machineProblem(info, m) {
   if (!info) return null;
   if (info.missing?.length) return `꼭 필요한 부품(노드) ${info.missing.join(', ')} 이(가) 없어요. MACHINE.md 의 이름 규칙대로 다시 내보내세요`;
@@ -111,8 +115,11 @@ function machineProblem(info, m) {
 }
 async function learnMachine(file) {
   if (!file || file === 'code' || S.machineInfo[file]) return;
-  const staged = S.staged.get(file);
-  try { S.machineInfo[file] = await api('GET', `/api/machine-model?file=${encodeURIComponent(file)}${staged ? `&staged=${encodeURIComponent(staged)}` : ''}`); changed({ list: false }); } catch { /* 저장할 때 서버가 다시 본다 */ }
+  try {
+    const blob = S.staged.get(file) ?? S.savedFiles[file];
+    const buf = blob ? await blob.arrayBuffer() : await (await fetch(at(file))).arrayBuffer();
+    S.machineInfo[file] = machineInfo(new Uint8Array(buf)); changed({ list: false });
+  } catch { /* 못 읽으면 게임이 코드 기계로 남긴다 */ }
 }
 const errorsOf = (file, id) => (S.errors[file] ?? []).filter((e) => e.id === id);
 const fieldErrors = (file, id, field) => errorsOf(file, id).filter((e) => e.field === field || e.field?.startsWith(field + '.'));
@@ -132,6 +139,7 @@ function paintDirty() {
   $('dirty').textContent = parts.length ? `저장 안 한 변경: ${parts.join(', ')}` : '바뀐 것 없음';
   $('dirty').classList.toggle('on', parts.length > 0);
   $('save').disabled = !parts.length;
+  $('reset').hidden = !S.hasSaved;
   for (const f of FILES) {
     const tab = $(`tab-${f}`);
     tab.querySelector('.mark')?.remove();
@@ -223,7 +231,7 @@ function grabBlock(m) {
   const segBox = h('div', { class: 'seg', role: 'group', 'aria-label': '집기 난이도 고르기' });
   const tierText = h('span', { class: 'note' });
   const paint = () => { segBox.replaceChildren(...GRABS.map((t) => h('button', { type: 'button', 'aria-pressed': grabTier(m.grab) === t.label ? 'true' : 'false', onclick: () => { m.grab = t.v; box.querySelectorAll('input').forEach((i) => { i.value = t.v; }); paint(); changed(); } }, t.label))); tierText.textContent = ` 지금: ${grabTier(m.grab)} (${m.grab ?? 1})`; };
-  const box = sliderField('monsters', m.id, m, 'grab', '집기 난이도 숫자', limit, '0.5 가 가장 어렵고 2 가 가장 쉬워요. 1 이 보통. 바꾼 뒤 집기 시험으로 확인하세요.', () => { paint(); changed(); });
+  const box = sliderField('monsters', m.id, m, 'grab', '집기 난이도 숫자', limit, '0.5 가 가장 어렵고 2 가 가장 쉬워요. 1 이 보통. 바꾼 뒤 게임 미리보기에서 뽑아 보세요.', () => { paint(); changed(); });
   box.id = 'grabBox';
   paint();
   return h('div', { class: 'block' }, h('h3', {}, '집기 난이도'),
@@ -253,23 +261,20 @@ function setTab(tab) {
   history.replaceState(null, '', '#' + tab);
   for (const b of document.querySelectorAll('#tabs [role="tab"]')) { const on = b.dataset.tab === tab; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; }
   $('panel').setAttribute('aria-labelledby', `tab-${tab}`);
-  $('panel').classList.toggle('wide', tab === 'history');
   $('panel').classList.toggle('game', tab === 'game');
-  $('listCol').hidden = tab === 'history' || tab === 'game';
-  $('stageCol').hidden = tab === 'history';
-  if (tab !== 'history' && tab !== 'game' && !S.sel[tab]) S.sel[tab] = items(tab)[0]?.id;
+  $('listCol').hidden = tab === 'game';
+  if (tab !== 'game' && !S.sel[tab]) S.sel[tab] = items(tab)[0]?.id;
   S.stage = tab === 'monsters' ? S.stage : 'game';
   render();
 }
 
 function render() {
-  if (S.tab === 'history') return renderHistory();
   renderList(); renderEditor(); renderStage();
 }
 
 function renderList() {
   const tab = S.tab, col = $('listCol');
-  if (tab === 'history' || tab === 'game') return;
+  if (tab === 'game') return;
   const scroll = col.scrollTop, focused = document.activeElement?.dataset?.pick;
   // 끌어다 놓는 칸은 다시 그리지 않고 같은 것을 쓴다(목록이 바뀌는 중에 놓아도 놓치지 않게)
   S.zones ??= { monsters: dropZone('몬스터 모델 추가', 'GLB 파일을 끌어다 놓거나 눌러서 고르기', '.glb', addMonster), backdrops: dropZone('배경 추가', '그림(webp·jpg·png) 또는 GLB', '.webp,.jpg,.jpeg,.png,.glb', addBackdrop) };
@@ -278,7 +283,7 @@ function renderList() {
     const bad = errorsOf(tab, x.id).length;
     const pic = tab === 'monsters' ? (S.thumbs.get(x.id) ? h('img', { src: S.thumbs.get(x.id), alt: '' }) : h('span', { class: 'swatch', style: `background:${SPECIES.find((k) => k.id === x.id)?.tint ?? '#cdeee6'}` }))
       : tab === 'machines' ? h('span', { class: 'swatch', style: `background:linear-gradient(${x.colors?.roof} 0 30%, ${x.colors?.body} 30% 100%)` })
-      : h('span', { class: 'swatch', style: x.type === 'builtin' ? `background:linear-gradient(${x.colors?.awning} 0 25%, ${x.colors?.wall} 25% 70%, ${x.colors?.floor} 70%)` : x.type === 'image' ? `background:url('${S.blobs.get(x.file) ?? '/' + x.file}') center/cover` : 'background:#3a1b4d' });
+      : h('span', { class: 'swatch', style: x.type === 'builtin' ? `background:linear-gradient(${x.colors?.awning} 0 25%, ${x.colors?.wall} 25% 70%, ${x.colors?.floor} 70%)` : x.type === 'image' ? `background:url('${S.blobs.get(x.file) ?? at(x.file)}') center/cover` : 'background:#3a1b4d' });
     const sub = tab === 'monsters' ? [x.element, ' ', chip(x.weight)] : tab === 'machines' ? `${x.count}마리 · ${x.points}점` : { builtin: '기본 배경', image: '그림', glb: '3D 배경' }[x.type];
     return h('li', { class: x.enabled === false ? 'off' : '' }, h('button', { type: 'button', 'data-pick': x.id, 'aria-current': S.sel[tab] === x.id ? 'true' : 'false', onclick: () => select(x.id) },
       pic, h('span', {}, h('span', { class: 'name' }, x.name || '(이름 없음)'), h('span', { class: 'sub' }, sub, x.enabled === false ? ' · 꺼 둠' : '')),
@@ -347,7 +352,7 @@ function gameEditor() {
       h('div', { class: 'faces' }, faces.length ? faces.map((src) => (src ? h('img', { src, alt: '' }) : h('span', { class: 'swatch' }))) : h('span', { class: 'note' }, 'Blender 인형이 아직 없어요')),
       h('ul', { class: 'vfacts' },
         h('li', {}, `받는 모델 파일 ${st.bytes ? mb(st.bytes) : '없음'}`, h('span', { class: 'note' }, ' (켜진 기계·몬스터 합계)')),
-        h('li', {}, v === 'code' ? `코드로 그린 인형 ${st.builtin.length}종` : `Blender 인형 ${st.ready.length}/${st.builtin.length}, 없는 인형은 코드 모양으로 나와요`),
+        h('li', {}, v === 'code' ? `코드로 그린 인형 ${st.builtin.length}종` : `Blender 인형 ${st.ready.length}/${st.builtin.length}${st.ready.length < st.builtin.length ? ', 없는 인형은 코드 모양으로 나와요' : ''}`),
         st.custom ? h('li', {}, `추가한 몬스터 ${st.custom}종(두 버전 모두 GLB)`) : '',
         h('li', {}, v === 'code' ? '기계: 코드로 지은 기계' : '기계: Blender 기계(없으면 코드 기계)')),
       h('div', { class: 'row' },
@@ -360,7 +365,7 @@ function gameEditor() {
   h('span', { class: 'swatch', style: `background:linear-gradient(${mc.colors.roof} 0 30%, ${mc.colors.body} 30%)` }), h('b', {}, mc.name), h('span', { class: 'note' }, `${mc.count}마리 · ${mc.points}점`))));
   const choose = h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: g.choose !== false, onchange: (e) => { g.choose = e.target.checked; changed(); renderEditor(); } }), '플레이어가 기계를 바꿀 수 있게');
   return [
-    h('div', { class: 'editHead' }, h('div', {}, h('h2', {}, '게임'), h('p', {}, '게임을 열었을 때 무엇을 보여 줄지 정해요. 저장하면 이 컴퓨터의 게임에 바로 쓰이고, 공개 주소에는 올린 뒤에 반영돼요.'))),
+    h('div', { class: 'editHead' }, h('div', {}, h('h2', {}, '게임'), h('p', {}, '게임을 열었을 때 무엇을 보여 줄지 정해요. 저장하면 이 브라우저의 게임에 바로 쓰여요.'))),
     h('div', { class: 'block' }, h('h3', {}, '보여 줄 버전'),
       h('div', { class: 'field', 'data-file': F, 'data-id': '', 'data-field': 'default' }, h('div', { class: 'vcards' }, card('code'), card('blender')), h('p', { class: 'err', 'aria-live': 'polite' })),
       h('p', { class: 'note' }, '점수와 도감은 버전마다 따로 저장돼요. 버전을 바꾸면 플레이어는 그 버전의 도감으로 이어서 해요. 주소 끝에 ?version=code 나 /blender/ 를 붙이면 언제든 다른 버전으로 들어갈 수 있어요.')),
@@ -370,7 +375,25 @@ function gameEditor() {
       h('div', { class: 'field', 'data-file': F, 'data-id': '', 'data-field': 'choose' }, choose,
         h('p', { class: 'hint' }, g.choose === false ? '꺼져 있어요. 게임에서 "기계 바꾸기" 단추와 다른 버전 링크가 사라지고, 여기서 정한 시작 기계와 버전으로만 놀아요.' : '켜져 있어요. 플레이어가 "기계 바꾸기"로 켜진 기계를 고르고, 다른 버전으로도 갈 수 있어요.'),
         h('p', { class: 'err', 'aria-live': 'polite' }))),
+    h('div', { class: 'block' }, h('h3', {}, '결과를 받는 주소'),
+      field(F, null, 'result', '결과를 받는 서버 주소 (비워 두면 혼자 하는 게임)', h('input', { id: nextId(), type: 'url', inputmode: 'url', autocomplete: 'off', spellcheck: 'false', placeholder: 'https://', value: g.result?.url ?? '', maxlength: LIMITS.resultUrl ?? 300,
+        oninput: (e) => { const url = e.target.value.trim(); if (url) g.result = { url }; else delete g.result; changed(); } }),
+      '아직 준비 중이라 저장만 되고, 게임이 결과를 보내지는 않아요. 누구나 볼 수 있으니 비밀번호나 열쇠를 넣지 마세요.')),
+    h('div', { class: 'block' }, h('h3', {}, '배포용 파일 내려받기'),
+      h('p', { class: 'lead' }, '저장은 이 브라우저에만 쓰여요. 모두에게 보이게 하려면 지금 설정(data/*.json)과 올린 모델·그림을 내려받아 게임 폴더에 풀고 올리세요. 폴더 구조 그대로 들어 있어요.'),
+      h('button', { type: 'button', class: 'btn', onclick: download }, '설정 파일 내려받기 (.zip)')),
   ];
+}
+
+/** 저장한 설정 전체 + 올린 파일을 무압축 zip 으로. */
+async function download() {
+  if (anyDirty()) return toast('저장하지 않은 변경이 있어요. 먼저 "저장하기"를 누른 뒤 내려받으세요.', true, 8000);
+  const enc = new TextEncoder(), list = FILES.map((f) => ({ name: `data/${f}.json`, bytes: enc.encode(formatJson(S.saved[f])) }));
+  for (const [name, blob] of Object.entries(S.savedFiles)) list.push({ name, bytes: new Uint8Array(await blob.arrayBuffer()) });
+  const a = h('a', { href: URL.createObjectURL(new Blob([zip(list)], { type: 'application/zip' })), download: 'monstercrane-settings.zip' });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  toast(`내려받았어요: 설정 ${FILES.length}개${list.length > FILES.length ? `, 올린 파일 ${list.length - FILES.length}개` : ''}.`);
 }
 
 // ── 몬스터 ─────────────────────────────────────────
@@ -392,7 +415,7 @@ function monsterEditor(m) {
   weightField = sliderField(F, m.id, m, 'weight', '등장 비중 숫자', LIMITS.monster.weight, '1 이 보통. 0.5 아래는 희귀예요.', afterWeight);
 
   const steps = custom && h('ol', { class: 'steps', 'aria-label': '추가 순서' },
-    [['파일 올리기', true], ['크기 맞추기', true], ['정면 확인', flow.front], ['닿는 모양 맞추기', m.colliders?.length > 0], ['이름·속성', !fieldErrors(F, m.id, 'name').length && !fieldErrors(F, m.id, 'element').length], ['집기 시험', flow.trial], ['저장', !isDirty('monsters') && S.saved.monsters?.monsters.some((k) => k.id === m.id)]]
+    [['파일 올리기', true], ['크기 맞추기', true], ['정면 확인', flow.front], ['닿는 모양 맞추기', m.colliders?.length > 0], ['이름·속성', !fieldErrors(F, m.id, 'name').length && !fieldErrors(F, m.id, 'element').length], ['저장', !isDirty('monsters') && S.saved.monsters?.monsters.some((k) => k.id === m.id)]]
       .map(([t, done]) => h('li', { class: done ? 'done' : '' }, t, done ? h('span', { class: 'sr' }, ' (끝남)') : '')));
 
   return [
@@ -413,9 +436,8 @@ function monsterEditor(m) {
       h('div', { class: 'field' }, segBox, oddsBox),
       h('details', {}, h('summary', {}, '비중을 숫자로 정하기'), weightField)),
     custom && grabBlock(m),
-    trialBlock('species', m.id, '보통 기계를 이 몬스터로만 채우고, 사람처럼 조준해 여러 번 집어 봐요. 1~2분 걸려요.'),
     custom && h('div', { class: 'block' }, h('h3', {}, '지우기'),
-      h('p', { class: 'lead' }, '목록에서 빼고, 저장하면 모델 파일을 휴지통(data/.trash)으로 옮겨요. 되돌리기 화면에서 되살릴 수 있어요.'),
+      h('p', { class: 'lead' }, '목록에서 빼요. 저장하면 이 브라우저에서 모델 파일도 지워요. "처음으로"를 누르면 원래 몬스터는 다시 나와요.'),
       h('button', { type: 'button', class: 'danger', onclick: () => removeMonster(m) }, '이 몬스터 지우기')),
   ];
 }
@@ -449,7 +471,7 @@ function modelBlock(m) {
       h('div', { class: 'field' }, h('span', { class: 'label' }, '위치'), xyz('offset', LIMITS.model.offset, '위치')),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: model.fur === true, onchange: (e) => { model.fur = e.target.checked; refit(m, { shapes: false }); } }), '털 심기 (재질 이름이 fur 인 곳, 없으면 전체)'),
       h('p', { class: 'hint' }, '배율·돌림·위치를 직접 바꾸면 닿는 모양은 그대로예요. 바꾼 뒤 "자동으로 맞추기"를 다시 누르세요.'),
-      h('div', { class: 'row', style: 'margin-top:12px' }, dropZone('모델 파일 바꾸기', '같은 몬스터에 새 GLB 를 올려요. 저장해야 게임에 쓰이고, 그때 옛 파일은 휴지통으로 가요.', '.glb', (f) => replaceModel(m, f)))));
+      h('div', { class: 'row', style: 'margin-top:12px' }, dropZone('모델 파일 바꾸기', '같은 몬스터에 새 GLB 를 올려요. 저장해야 게임에 쓰여요.', '.glb', (f) => replaceModel(m, f)))));
 }
 
 function shapeBlock(m) {
@@ -512,8 +534,8 @@ async function addMonster(file) {
   const id = newId(file.name, 'monster', taken);
   toast('올리는 중…');
   try {
-    const up = await api('POST', `/api/upload?kind=monster&id=${id}&name=${encodeURIComponent(file.name)}`, file, true);
-    await stage(up);
+    const up = await upload('monster', id, file);
+    stage(up);
     const scene = await loadModel(urlOf(up.file));
     S.scenes.set(id, scene); S.info[id] = up;
     const name = [...file.name.replace(/\.[^.]+$/, '')].slice(0, LIMITS.text.name).join('');
@@ -529,21 +551,20 @@ async function addMonster(file) {
 async function replaceModel(m, file) {
   if (!/\.glb$/i.test(file.name)) return toast('GLB 파일만 올릴 수 있어요.', true);
   try {
-    const up = await api('POST', `/api/upload?kind=monster&id=${m.id}&name=${encodeURIComponent(file.name)}`, file, true);
-    await stage(up);
+    const up = await upload('monster', m.id, file);
+    stage(up);
     S.scenes.delete(m.id); S.info[m.id] = up;
-    toast('새 모델을 올렸어요. 저장하면 바뀌고, 옛 파일은 휴지통으로 가요. 그 전에는 게임이 옛 모델을 써요.');
+    toast('새 모델을 올렸어요. 저장하면 바뀌어요. 그 전에는 게임이 옛 모델을 써요.');
     await refit(m, { place: true });
   } catch (e) { toast(e.message, true, 9000); }
 }
 
 async function removeMonster(m) {
-  if (!(await confirmBox(`${m.name} 지우기`, '목록에서 빼요. 저장하면 모델 파일이 휴지통으로 가고, 되돌리기 화면에서 되살릴 수 있어요.', '지우기'))) return;
+  if (!(await confirmBox(`${m.name} 지우기`, '목록에서 빼요. 저장하면 이 브라우저의 게임에서도 빠져요.', '지우기'))) return;
   const list = items('monsters');
   list.splice(list.indexOf(m), 1);
   for (const mc of items('machines')) if (Array.isArray(mc.monsters)) { mc.monsters = mc.monsters.filter((id) => id !== m.id); if (!mc.monsters.length) mc.monsters = null; }
   S.staged.delete(m.model.file); // 저장 전에 올린 것이면 제자리로 옮기지 않는다
-  S.pendingDelete.push({ kind: 'monster', id: m.id });
   S.sel.monsters = list[0]?.id;
   changed(); render();
 }
@@ -623,62 +644,13 @@ function renderStage() {
     : S.tab === 'monsters' ? `저장 전 값으로, 모든 기계에 이 몬스터만 넣었어요.${hidden ? ` 이 몬스터는 ${S.version === 'code' ? '코드' : 'Blender'} 버전에는 안 나오게 해 뒀지만 여기서는 보여 줘요.` : ''}`
     : S.tab === 'game' ? '위 단추는 미리보기만 바꿔요. 게임에 쓸 버전은 왼쪽 "게임에 쓰기"로 정하고 저장해요.'
     : '저장 전 값으로 띄운 실제 게임이에요. 바꾸면 곧 다시 그려요.';
-  const src = `/?preview=1&version=${S.version}&lang=${S.lang}`; // lang 은 미리보기에서만, 저장하지 않는다
+  const src = `../?preview=1&version=${S.version}&lang=${S.lang}`; // lang 은 미리보기에서만, 저장하지 않는다
   if (!model && $('game').getAttribute('src') !== src) { gameReady = false; $('game').src = src; }
   if (model) { const m = find('monsters', S.sel.monsters); if (m) showMonster(m); } else { $('stageMsg').hidden = true; schedulePreview(); }
 }
 for (const b of $('stageSwitch').querySelectorAll('button')) b.addEventListener('click', () => { S.stage = b.dataset.stage; renderStage(); });
 for (const b of $('versionSwitch').querySelectorAll('button')) b.addEventListener('click', () => { S.version = b.dataset.version; renderStage(); });
 for (const b of $('langSwitch').querySelectorAll('button')) b.addEventListener('click', () => { S.lang = b.dataset.lang; renderStage(); });
-
-// ── 집기 시험 ───────────────────────────────────────
-function trialBlock(mode, id, lead) {
-  const box = h('div', { class: 'block trial', id: 'trialBox', 'data-mode': mode, 'data-target': id }, h('h3', {}, '집기 시험'), h('p', { class: 'lead' }, lead), h('div', { id: 'trialBody' }));
-  queueMicrotask(paintTrial);
-  return box;
-}
-
-function paintTrial() {
-  const box = $('trialBox'), body = $('trialBody');
-  if (!box) return;
-  const t = S.trial, mine = t && t.mode === box.dataset.mode && t.id === box.dataset.target, busy = t?.state === 'running';
-  const start = h('button', { type: 'button', class: 'btn', disabled: busy, onclick: () => startTrial(box.dataset.mode, box.dataset.target) }, '집기 시험 시작');
-  const parts = [h('div', { class: 'row' }, start, busy && h('button', { type: 'button', class: 'danger', onclick: cancelTrial }, '시험 그만두기'))];
-  if (busy && !mine) parts.push(h('p', { class: 'note' }, '다른 시험이 돌고 있어요. 끝나면 시작할 수 있어요.'));
-  if (mine && busy) parts.push(h('p', { class: 'trialText', role: 'status' }, `집어 보는 중… ${Math.round(t.elapsed)}초`));
-  if (mine && t.state === 'done' && t.result) {
-    const { wins, tries } = t.result, rate = tries ? wins / tries : 0, ok = rate >= 0.35 && rate <= 0.65;
-    parts.push(h('div', { class: `meter ${ok ? 'ok' : 'bad'}`, role: 'img', 'aria-label': `성공률 ${Math.round(rate * 100)}%, 알맞은 범위 35~65%` }, h('i', { style: `width:${rate * 100}%` })),
-      h('p', { class: 'trialText', role: 'status' }, h('b', {}, `${Math.round(rate * 100)}%`), ` ${tries}번 중 ${wins}번 뽑았어요. `,
-        ok ? '알맞아요(35~65%).' : $('grabBox') ? (rate < 0.35 ? '어려워요. "집기 난이도"를 쉬움 쪽(숫자를 크게)으로 옮겨 보세요.' : '너무 쉬워요. "집기 난이도"를 어려움 쪽(숫자를 작게)으로 옮겨 보세요.')
-          : rate < 0.35 ? (box.dataset.mode === 'species' ? '어려워요. 닿는 모양을 조금 크게 하거나 개수를 늘려 보세요.' : '어려워요. 집게 힘을 올려 보세요.') : (box.dataset.mode === 'species' ? '너무 쉬워요. 희귀하게 하려면 등장 비중을 낮추는 것도 방법이에요.' : '너무 쉬워요. 집게 힘을 내려 보세요.'),
-        !ok && $('grabBox') && h('button', { type: 'button', class: 'ghost', style: 'margin-left:8px', onclick: goGrab }, '집기 난이도로 가기')),
-      h('p', { class: 'note' }, '노란 띠가 알맞은 범위예요. 시험 횟수가 적어 몇 %씩 흔들릴 수 있어요.'));
-  }
-  if (mine && t.state === 'failed') parts.push(h('p', { class: 'bad-box' }, '시험이 중간에 멈췄어요. ', t.error || ''));
-  if (mine && t.state === 'timeout') parts.push(h('p', { class: 'bad-box' }, '시간이 너무 오래 걸려 멈췄어요. 모양 개수를 줄여 보세요.'));
-  if (mine && t.state === 'cancelled') parts.push(h('p', { class: 'note' }, '시험을 그만뒀어요.'));
-  body.replaceChildren(...parts);
-}
-
-let trialTimer;
-async function startTrial(mode, id) {
-  const data = Object.fromEntries(FILES.filter(isDirty).map((f) => [f, S.draft[f]]));
-  try {
-    S.trial = await api('POST', '/api/trial', { mode, id, layouts: mode === 'species' ? 3 : 4, data, staged: [...S.staged.values()] });
-    paintTrial(); pollTrial();
-  } catch (e) {
-    if (e.data?.errors) { toast('고칠 곳이 있어 시험하지 않았어요. 빨간 칸을 먼저 고치세요.', true); } else toast(e.message, true);
-  }
-}
-async function pollTrial() {
-  clearTimeout(trialTimer);
-  S.trial = await api('GET', '/api/trial').catch(() => S.trial);
-  if (S.trial.state === 'done' && S.trial.mode === 'species') { (S.flow[S.trial.id] ??= {}).trial = true; if (S.tab === 'monsters' && S.sel.monsters === S.trial.id) { renderEditor(); return; } }
-  paintTrial();
-  if (S.trial.state === 'running') trialTimer = setTimeout(pollTrial, 1000);
-}
-async function cancelTrial() { S.trial = await api('DELETE', '/api/trial'); paintTrial(); }
 
 // ── 기계 ─────────────────────────────────────────
 function machineEditor(mc) {
@@ -719,24 +691,23 @@ function machineEditor(mc) {
       field(F, mc.id, 'en.sign', '영어 간판', enText(mc, 'sign', enMax('sign')), '비워 두면 한국어 간판이 나와요. 짧을수록 크게 보여요.'),
       field(F, mc.id, 'colors', '색', h('div', { class: 'colors' }, colorInput(mc.colors, 'body', '몸통'), colorInput(mc.colors, 'roof', '지붕'), colorInput(mc.colors, 'panel', '판'))),
       field(F, mc.id, 'backdrop', '배경', looks, '배경 탭에서 새 배경을 추가할 수 있어요.'),
-      field(F, mc.id, 'model', '기계 모양', modelSel, h('span', {}, '"버전에 맞춤"이 보통이에요. 하나로 고정하면 두 버전 모두 그 모양이 돼요. 노드 이름 규칙은 ', h('a', { href: '/tools/blender/MACHINE.md', target: '_blank' }, 'MACHINE.md'), ' 를 따르고, 안쪽 크기가 모델과 같아야 해요.')),
+      field(F, mc.id, 'model', '기계 모양', modelSel, h('span', {}, '"버전에 맞춤"이 보통이에요. 하나로 고정하면 두 버전 모두 그 모양이 돼요. 노드 이름 규칙은 ', h('a', { href: at('tools/blender/MACHINE.md'), target: '_blank', rel: 'noopener' }, 'MACHINE.md'), ' 를 따르고, 안쪽 크기가 모델과 같아야 해요.')),
       field(F, mc.id, 'enabled', '게임에 보이기', check1(mc, 'enabled', '켜기'), '끄면 기계 바꾸기 목록에서 빠져요.')),
     h('div', { class: 'block' }, h('h3', {}, '인형과 난이도'),
       field(F, mc.id, 'monsters', '나올 몬스터', who),
       countBox,
       kindsBox,
-      sliderField(F, mc.id, mc, 'grip', '집게 힘', L.grip, '올리면 들어 올린 인형을 덜 놓쳐 성공률이 올라가요. 바꾼 뒤 집기 시험으로 확인하세요.'),
+      sliderField(F, mc.id, mc, 'grip', '집게 힘', L.grip, '올리면 들어 올린 인형을 덜 놓쳐 성공률이 올라가요. 바꾼 뒤 게임 미리보기에서 뽑아 보세요.'),
       sliderField(F, mc.id, mc, 'points', '점수', L.points, '한 마리 뽑을 때 받는 점수.'),
       sliderField(F, null, root, 'turnSeconds', '제한 시간(초)', LIMITS.turnSeconds, '모든 기계 공통. 처음 움직인 뒤 이 시간이 지나면 집게가 저절로 내려가요.')),
-    trialBlock('machine', mc.id, '이 기계를 사람처럼 조준해 여러 번 집어 봐요. 1분쯤 걸려요. 35~65% 면 알맞아요.'),
     h('details', { class: 'block' }, h('summary', {}, '크기와 기계 모델 (고급)'),
       h('p', { class: 'lead' }, '인형·집게 크기를 바꾸면 안쪽 크기도 함께 맞춰야 해요. 맞지 않으면 칸 옆에 알려 줘요.'),
       sliderField(F, mc.id, mc, 's', '인형·집게 크기 배율', L.s, null, afterSize),
       h('div', { class: 'cols' }, sliderField(F, mc.id, mc, 'w', '안쪽 가로', L.w, null, afterSize), sliderField(F, mc.id, mc, 'd', '안쪽 깊이', L.d, null, afterSize), sliderField(F, mc.id, mc, 'h', '안쪽 높이', L.h, null, afterSize)),
-      dropZone('기계 모델 올리기', `이 기계 이름(${mc.id})으로 models/machine/custom 에 올려요`, '.glb', async (f) => {
+      dropZone('기계 모델 올리기', `이 기계(${mc.id})의 모양으로 써요. 필요한 부품 이름은 MACHINE.md 를 보세요`, '.glb', async (f) => {
         try {
-          const up = await api('POST', `/api/upload?kind=machine&id=${mc.id}&name=${encodeURIComponent(f.name)}`, f, true);
-          await stage(up);
+          const up = await upload('machine', mc.id, f);
+          stage(up);
           S.machineInfo[up.file] = up.machine;
           mc.model = up.file;
           toast(['올렸어요. 미리보기에 바로 보이고, 저장하면 게임에 쓰여요.', ...up.warnings].join(' '), false, 8000);
@@ -762,10 +733,10 @@ function backdropEditor(b) {
       h('ul', { class: 'hist' }, items('machines').map((mc) => h('li', {}, h('span', {}, h('span', { class: 'what' }, mc.name), h('span', { class: 'when' }, mc.backdrop === b.id ? ' · 지금 이 배경' : ` · 지금 ${find('backdrops', mc.backdrop)?.name ?? '없는 배경'}`)),
         mc.backdrop === b.id ? h('span', { class: 'chip common' }, '쓰는 중') : h('button', { type: 'button', class: 'ghost', onclick: () => { mc.backdrop = b.id; changed(); renderEditor(); } }, '이 배경으로'))))),
     b.type !== 'builtin' && h('div', { class: 'block' }, h('h3', {}, '지우기'),
-      users.length ? h('p', { class: 'lead' }, `${users.map((x) => x.name).join(', ')} 기계가 쓰고 있어 지울 수 없어요. 그 기계의 배경을 먼저 바꾸세요.`) : h('p', { class: 'lead' }, '저장하면 파일이 휴지통(data/.trash)으로 가요.'),
+      users.length ? h('p', { class: 'lead' }, `${users.map((x) => x.name).join(', ')} 기계가 쓰고 있어 지울 수 없어요. 그 기계의 배경을 먼저 바꾸세요.`) : h('p', { class: 'lead' }, '저장하면 이 브라우저에서 파일도 지워요.'),
       h('button', { type: 'button', class: 'danger', disabled: users.length > 0, onclick: async () => {
-        if (!(await confirmBox(`${b.name} 지우기`, '목록에서 빼요. 저장하면 파일이 휴지통으로 가고, 되돌리기 화면에서 되살릴 수 있어요.', '지우기'))) return;
-        const list = items('backdrops'); list.splice(list.indexOf(b), 1); S.staged.delete(b.file); S.pendingDelete.push({ kind: 'backdrop', id: b.id }); S.sel.backdrops = list[0]?.id; changed(); render();
+        if (!(await confirmBox(`${b.name} 지우기`, '목록에서 빼요. 저장하면 이 브라우저의 게임에서도 빠져요.', '지우기'))) return;
+        const list = items('backdrops'); list.splice(list.indexOf(b), 1); S.staged.delete(b.file); S.sel.backdrops = list[0]?.id; changed(); render();
       } }, '이 배경 지우기')),
   ];
 }
@@ -775,8 +746,8 @@ async function addBackdrop(file) {
   if (!ext) return toast('webp·jpg·png 그림이나 GLB 만 올릴 수 있어요.', true);
   const id = newId(file.name, 'backdrop', items('backdrops').map((x) => x.id));
   try {
-    const up = await api('POST', `/api/upload?kind=backdrop&id=${id}&name=${encodeURIComponent(file.name)}`, file, true);
-    await stage(up);
+    const up = await upload('backdrop', id, file);
+    stage(up);
     const name = [...file.name.replace(/\.[^.]+$/, '')].slice(0, LIMITS.text.backdropName).join('');
     items('backdrops').push({ id, name: name || '새 배경', type: ext === 'glb' ? 'glb' : 'image', file: up.file });
     S.sel.backdrops = id;
@@ -785,59 +756,43 @@ async function addBackdrop(file) {
   } catch (e) { toast(e.message, true, 9000); }
 }
 
-// ── 되돌리기 ───────────────────────────────────────
-const when = (t) => { const [d, s] = t.split('-'); return `${+d.slice(4, 6)}월 ${+d.slice(6, 8)}일 ${s.slice(0, 2)}:${s.slice(2, 4)}:${s.slice(4, 6)}`; };
-async function renderHistory() {
-  const col = $('editCol');
-  col.replaceChildren(h('p', { class: 'note' }, '불러오는 중…'));
-  let hist;
-  try { hist = await api('GET', '/api/history'); } catch (e) { col.replaceChildren(h('p', { class: 'bad-box' }, e.message)); return; }
-  col.replaceChildren(
-    h('div', { class: 'editHead' }, h('div', {}, h('h2', {}, '되돌리기'), h('p', {}, '저장할 때마다 바로 전 설정을 남겨요(data/.backup). 지운 파일은 휴지통(data/.trash)에 있어요.'))),
-    h('div', { class: 'block' }, h('h3', {}, '저장 기록'),
-      keepNote(hist.backups, '저장', hist.keep),
-      hist.backups.length ? h('ul', { class: 'hist' }, hist.backups.map((b, i) => h('li', {}, h('span', {}, h('span', { class: 'what' }, `${LABEL[b.target]} 설정`), h('span', { class: 'when' }, ` · ${when(b.time)} 저장 직전`), i >= hist.keep - 1 ? h('span', { class: 'chip some', style: 'margin-left:8px' }, '다음 저장 때 지워짐') : ''),
-        h('button', { type: 'button', class: 'ghost', onclick: () => restore(b) }, '이 때로 되돌리기')))) : h('p', { class: 'note' }, '아직 저장한 적이 없어요.')),
-    h('div', { class: 'block' }, h('h3', {}, '휴지통'),
-      keepNote(hist.trash, '지우기·파일 바꾸기', hist.keep),
-      hist.trash.length ? h('ul', { class: 'hist' }, hist.trash.map((t, i) => h('li', {}, h('span', {}, h('span', { class: 'what' }, t.target.split('/').pop()), h('span', { class: 'when' }, ` · ${t.target} · ${when(t.time)}`), i >= hist.keep - 1 ? h('span', { class: 'chip some', style: 'margin-left:8px' }, '다음에 완전히 지워짐') : ''),
-        h('button', { type: 'button', class: 'ghost', onclick: () => untrash(t) }, '되살리기')))) : h('p', { class: 'note' }, '휴지통이 비어 있어요.'),
-      h('p', { class: 'note', style: 'margin-top:8px' }, '되살린 파일은 제자리로 돌아가요. 몬스터나 배경 목록에 다시 넣으려면, 그 파일을 쓰던 때의 저장 기록으로 되돌리세요.')));
-}
-
-/** 최근 몇 개까지 남는지, 곧 지워질 것이 있는지. */
-function keepNote(list, what, keep) {
-  return h('p', { class: list.length >= keep ? 'warn' : 'note', style: 'margin-bottom:10px' }, list.length >= keep
-    ? `최근 ${keep}개까지만 남아요. 지금 ${list.length}개라 다음 ${what} 때 아래쪽 "지워짐" 표시가 붙은 ${list.length - keep + 1}개(가장 오래된 것)가 완전히 지워져요. 필요하면 먼저 되돌리거나 되살리세요.`
-    : `최근 ${keep}개까지 남아요 (지금 ${list.length}개). 넘으면 가장 오래된 것부터 완전히 지워져요.`);
-}
-
-async function restore(b) {
-  const lose = isDirty(b.target) ? ' 이 창에서 저장하지 않은 ' + LABEL[b.target] + ' 변경은 사라져요.' : '';
-  if (!(await confirmBox(`${LABEL[b.target]} 설정 되돌리기`, `${when(b.time)} 저장 직전 상태로 돌려요. 지금 설정도 기록에 남으니 다시 되돌릴 수 있어요.${lose}`, '되돌리기'))) return;
-  try { await api('POST', '/api/restore', { name: b.name }); await load(b.target); toast('되돌렸어요. 공개 주소에는 올린 뒤에 반영됩니다.'); renderHistory(); }
-  catch (e) { toast(e.message + (e.data?.errors ? ' ' + e.data.errors.map((x) => x.message).join(' / ') : ''), true, 10000); }
-}
-async function untrash(t) {
-  try { await api('POST', '/api/untrash', { name: t.name }); await refreshFiles(); toast(`${t.target} 을 되살렸어요.`); renderHistory(); } catch (e) { toast(e.message, true, 9000); }
-}
-
 // ── 불러오기와 저장 ─────────────────────────────────
-async function refreshFiles() { S.files = (await api('GET', '/api/state')).files; }
-
-/** only: 그 파일만 다시 읽는다(나머지 draft 는 지킨다). */
-async function load(only) {
-  const st = await api('GET', '/api/state');
-  if (!st.checker) throw new Error('검사 모듈 js/data.js 가 없어 시작할 수 없어요.');
-  if (!st.game.value && !st.game.broken) st.game.value = clone(GAME_DEFAULT); // 파일이 없으면 기본값으로 시작(저장하면 생긴다)
+const NOTICE_BROKEN = '이 브라우저에 저장한 설정을 읽지 못해 원래 설정으로 열었어요. 저장하면 지금 화면의 값으로 바뀌어요.';
+/** 공개 데이터 위에 이 브라우저에 저장한 것을 덮어 연다. */
+async function load() {
   for (const f of FILES) {
-    if (st[f].broken) throw new Error(`data/${f}.json 이 깨졌어요(${st[f].broken}). 되돌리기로 이전 파일을 살리거나 파일을 고치세요.`);
-    if (!st[f].value) throw new Error(`data/${f}.json 이 없어요.`);
-    if (only && f !== only) continue;
-    S.saved[f] = st[f].value; S.versions[f] = st[f].version; S.draft[f] = clone(st[f].value);
+    const r = await fetch(at(`data/${f}.json`), { cache: 'no-cache' });
+    if (!r.ok && f === 'game') { S.base.game = clone(GAME_DEFAULT); continue; }
+    if (!r.ok) throw new Error(`data/${f}.json 을 받지 못했어요. 인터넷 연결을 확인하고 새로 고치세요.`);
+    S.base[f] = await r.json();
   }
-  S.files = st.files; S.sizes = st.sizes ?? {};
+  let saved = null;
+  try { saved = await readSaved(); } catch { toast('이 브라우저는 저장을 막아 두었어요(사생활 보호 창 등). 고쳐 볼 수는 있지만 저장되지 않아요.', true, 12000); }
+  const merged = {};
+  if (saved?.format === FORMAT) for (const f of FILES) merged[f] = merge(f, S.base[f], saved.changes?.[f]);
+  const broken = saved && (saved.format !== FORMAT || problems(merged).length);
+  if (broken) toast(NOTICE_BROKEN, true, 12000);
+  S.hasSaved = !!saved;
+  S.savedFiles = !broken && saved?.files ? saved.files : {};
+  for (const [file, blob] of Object.entries(S.savedFiles)) S.blobs.set(file, URL.createObjectURL(blob));
+  for (const f of FILES) { S.saved[f] = clone(saved && !broken ? merged[f] : S.base[f]); S.draft[f] = clone(S.saved[f]); }
+  await learnFiles();
   changed({ preview: false });
+}
+/** 같은 검사(parse*)에 걸린 것들. */
+function problems(d) {
+  const mons = parseMonsters(d.monsters);
+  return [...mons.errors, ...parseMachines(d.machines, (d.monsters?.monsters ?? []).map((x) => x?.id)).errors, ...parseBackdrops(d.backdrops).errors, ...parseGame(d.game).errors];
+}
+/** 서버가 없어 폴더를 볼 수 없으니, 있을 만한 기계 모델과 인형 모델의 크기를 물어서 안다(버전 카드·기계 모양 고르기용). */
+async function learnFiles() {
+  const want = [...items('machines').map((mc) => `models/machine/${mc.id}.glb`), ...SPECIES.filter((k) => !NO_MODEL.has(k.id)).map((k) => `models/dolls/${k.id}.glb`)];
+  const ask = (f) => fetch(at(f), { method: 'HEAD' }).then((r) => (r.ok ? Number(r.headers.get('content-length')) || 0 : null));
+  const sizes = await Promise.all(want.map((f) => ask(f).catch(() => ask(f)).catch(() => null))); // 간단한 서버는 몰아 물으면 가끔 연결을 끊는다
+  S.sizes = {};
+  want.forEach((f, i) => { if (sizes[i] != null) S.sizes[f] = sizes[i]; });
+  for (const [f, blob] of Object.entries(S.savedFiles)) S.sizes[f] = blob.size;
+  S.files = { machine: want.filter((f) => f.startsWith('models/machine/') && f in S.sizes).concat(Object.keys(S.savedFiles).filter((f) => f.startsWith('models/machine/'))) };
 }
 
 async function save() {
@@ -854,31 +809,33 @@ async function save() {
   }
   $('save').disabled = true;
   try {
-    const out = await api('POST', '/api/save', { changes: Object.fromEntries(dirty.map((f) => [f, { value: S.draft[f], version: S.versions[f] }])), staged: [...S.staged.values()] });
-    for (const f of dirty) { S.saved[f] = clone(S.draft[f]); S.versions[f] = out[f].version; }
-    S.staged.clear(); // blob: 주소는 그대로 둔다(같은 내용이 이제 제자리에 있다)
-    const leftovers = [];
-    for (const d of S.pendingDelete.splice(0)) await api('POST', '/api/delete', d).catch((e) => { if (e.status !== 404) leftovers.push(e.message); });
-    await refreshFiles();
+    const changes = {}, files = {};
+    for (const f of FILES) { const d = diff(f, S.base[f], S.draft[f]); if (!isEmpty(d)) changes[f] = d; }
+    for (const file of filesOf(S.draft)) { const blob = S.staged.get(file) ?? S.savedFiles[file]; if (blob) files[file] = blob; } // 쓰지 않게 된 파일은 버린다
+    if (Object.keys(changes).length || Object.keys(files).length) await writeSaved({ format: FORMAT, changes, files });
+    else await clearSaved();
+    S.hasSaved = Object.keys(changes).length > 0 || Object.keys(files).length > 0;
+    for (const f of FILES) S.saved[f] = clone(S.draft[f]);
+    S.savedFiles = files; S.staged.clear(); // blob: 주소는 그대로 둔다(같은 내용이 이제 저장돼 있다)
     changed({ preview: false });
     renderEditor();
-    toast(leftovers.length ? `저장했어요. 다만 파일 정리 중 문제: ${leftovers.join(' / ')}` : '저장했어요. 이 컴퓨터의 게임에 바로 쓰여요. 공개 주소에는 올린 뒤에 반영됩니다.', leftovers.length > 0, 8000);
+    $('savedNote').hidden = false;
+    toast('이 브라우저에 저장했어요. 게임을 열면 바로 쓰여요.', false, 8000);
   } catch (e) {
-    if (e.status === 409) {
-      toast(e.message, true, 12000);
-      if (await confirmBox('다른 창에서 먼저 저장했어요', '이 창의 변경을 버리고 새로 불러올까요? 그만두면 지금 값을 그대로 두니, 필요한 값을 적어 둔 뒤 새로 고치세요.', '새로 불러오기')) { await load(); render(); }
-    } else if (e.status === 410) { // 서버를 다시 켜서 임시 파일이 비워졌다
-      S.staged.clear();
-      toast(e.message, true, 12000);
-    } else if (e.data?.errors) {
-      toast(`${e.message} ${e.data.errors.slice(0, 3).map((x) => `${x.id ?? ''} ${x.message}`).join(' / ')}`, true, 12000);
-    } else toast(e.message, true, 9000);
+    toast(e?.name === 'QuotaExceededError' ? '저장 공간이 모자라요. 큰 모델 파일을 빼거나 작게 만들어 다시 저장하세요.' : `저장하지 못했어요. 이 브라우저가 저장을 막았을 수 있어요(사생활 보호 창 등). (${e?.message ?? e})`, true, 12000);
   } finally { paintDirty(); }
 }
 
+async function resetAll() {
+  if (!(await confirmBox('처음으로', '이 브라우저에 저장한 설정과 올린 파일을 지우고 원래 게임 설정으로 돌아가요. 점수와 도감은 그대로예요.', '처음으로'))) return;
+  try { await clearSaved(); } catch (e) { toast(`지우지 못했어요: ${e?.message ?? e}`, true, 9000); return; }
+  leaving = true; location.reload();
+}
+
 $('save').addEventListener('click', save);
+$('reset').addEventListener('click', resetAll);
 addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); if (!$('save').disabled) save(); } });
-addEventListener('beforeunload', (e) => { if (anyDirty()) { e.preventDefault(); e.returnValue = ''; } });
+addEventListener('beforeunload', (e) => { if (anyDirty() && !leaving) { e.preventDefault(); e.returnValue = ''; } });
 
 // 탭: 클릭과 화살표 키
 const tabs = [...document.querySelectorAll('#tabs [role="tab"]')];
@@ -893,13 +850,12 @@ for (const b of tabs) {
   });
 }
 
-const tabFromHash = () => (location.hash.slice(1) in LABEL || location.hash === '#history' ? location.hash.slice(1) : 'game');
+const tabFromHash = () => (location.hash.slice(1) in LABEL ? location.hash.slice(1) : 'game');
 addEventListener('hashchange', () => { if (tabFromHash() !== S.tab) setTab(tabFromHash()); });
 try {
   await load();
   setTab(tabFromHash());
   makeThumbs();
-  pollTrial();
 } catch (e) {
   $('editCol').replaceChildren(h('p', { class: 'bad-box' }, e.message));
 }

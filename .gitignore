@@ -5,7 +5,7 @@ node_modules/
 __pycache__/
 .claude/settings.local.json
 .trail/
-# 관리 화면이 남기는 이전 파일
+# 옛 관리 서버(지금은 없음)가 남긴 이전 파일
 /data/.backup/
 /data/.trash/
 /data/.staging/

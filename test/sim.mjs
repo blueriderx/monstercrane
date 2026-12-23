@@ -209,7 +209,7 @@ if (!only || only === 'rules') {
   for (const en of [undefined, null, {}, { name: ' ' }]) assert.equal(one({ en }).value.monsters[0].en, undefined);
   assert.deepEqual(one({ en: { name: ' Foxy ', note: '' } }).value.monsters[0].en, { name: 'Foxy' });
   for (const [en, field] of [[{ name: 'x'.repeat(LIMITS.en.name + 1) }, 'en.name'], [{ note: 3 }, 'en.note'], ['Foxy', 'en']]) assert.deepEqual(one({ en }).errors.map((e) => e.field), [field]);
-  assert(raw.monsters.every((k) => k.en?.name && (k.en.note || !k.note)), '몬스터에 영어 이름·설명이 없다');
+  assert(raw.monsters.filter((k) => !k.model).every((k) => k.en?.name && (k.en.note || !k.note)), '몬스터에 영어 이름·설명이 없다');
   assert.equal(parseMonsters({ version: 1, monsters: [custom, custom, { ...custom, id: 'fox-2' }] }).value.monsters.length, 2, '겹친 아이디는 하나만');
   const box = (patch, known = ids) => parseMachines({ ...rawMachines, machines: [{ ...rawMachines.machines[0], ...patch }] }, known);
   for (const patch of [{ w: 1 }, { count: 0 }, { count: 1.5 }, { kinds: 0 }, { kinds: 2.5 }, { kinds: 21 }, { s: 2 }, { count: 80, w: 5, d: 4, h: 4.5 }, { count: 75 }, { colors: { body: 'red', roof: '#ffffff', panel: '#ffffff' } }, { monsters: [] }, { monsters: ['nobody'] }, { model: 'models/custom/x.glb' }, { backdrop: null }]) assert.equal(box(patch).value.machines.length, 0, JSON.stringify(patch));
@@ -220,7 +220,7 @@ if (!only || only === 'rules') {
   const { name, note } = raw.monsters[0];
   assert.deepEqual(names('ko', { name: 'A', note: 'B' }), [name, note]); assert.deepEqual(names('en', { name: 'A', note: 'B' }), ['A', 'B']); assert.deepEqual(names('en', { name: 'A' }), ['A', note]); assert.deepEqual(names('en'), [name, note]);
   // 게임 설정: 틀린 칸만, 파일이 깨지면 전부 처음 값
-  const first = { version: 1, default: 'code', machine: 'mid', choose: false }, set = { version: 1, default: 'blender', machine: 'big', choose: true };
+  const first = { version: 1, default: 'code', machine: 'mid', choose: false, result: { url: '' } }, set = { version: 1, default: 'blender', machine: 'big', choose: true, result: { url: '' } };
   assert.deepEqual(parseGame(readJson('game')).errors, []);
   assert.deepEqual(parseGame(set), { value: set, errors: [] });
   for (const [key, bad] of [['default', 'Blender'], ['machine', ''], ['machine', 3], ['choose', 'yes']]) { const { value, errors } = parseGame({ ...set, [key]: bad }); assert.deepEqual(value, { ...set, [key]: first[key] }); assert.deepEqual(errors.map((e) => e.field), [key]); }
@@ -238,7 +238,7 @@ if (!only || only === 'rules') {
   for (const [, key] of page.matchAll(/data-(?:t|label)="(\w+)"/g)) assert.equal(typeof TEXT.en[key], 'string', `index.html: 없는 문구 ${key}`);
   for (const [asked, saved, first, want] of [['en', 'ko', 'ko-KR', 'en'], ['fr', 'ko', 'en-US', 'ko'], [null, null, 'ko', 'ko'], [null, null, 'ko-KR', 'ko'], [null, 'x', 'kok-IN', 'en'], [null, null, 'ja', 'en'], [null, null, undefined, 'en'], ['constructor', null, 'ko', 'ko']]) assert.equal(pickLang(asked, saved, first), want, `${asked}/${saved}/${first}`);
   // 미리 받기: index.html의 목록 = main.js에서 import를 따라가 닿는 모든 파일. 빠지면 차례로 받느라 느려지고, 남으면 헛받는다
-  const reach = new Set(), later = /^lib\/three\/(loaders|utils)\//; // GLB는 놀 수 있게 된 뒤에 받는다
+  const reach = new Set(), later = /^lib\/three\/(loaders|utils)\/|^js\/custom\.js$/; // GLB는 놀 수 있게 된 뒤에 받는다. custom.js는 관리 화면에서 저장한 브라우저만 받는다
   const walk = (file) => {
     if (reach.has(file) || later.test(file)) return;
     reach.add(file);

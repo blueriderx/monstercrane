@@ -17,20 +17,21 @@ A 3D claw machine game that runs in the browser. Grab one of 20 plush monsters w
 There are three machines (small, medium and king-size plush), each worth different points. The admin page sets which machine opens first and whether players can switch; right now it is fixed to the medium one. Scores and the collection book are stored only in your browser.
 
 ## Run it locally
-No install or build step (Node.js 22 or later). Opening the file directly does not work, so start the server. It serves both the game and the admin page.
+No install or build step. Opening the file directly does not work, so serve the folder with any static server.
 
 ```sh
-node tools/admin/server.mjs
+python3 -m http.server 5178
 ```
 
-- http://localhost:5178/ the game, in the version chosen on the admin page
+- http://localhost:5178/ the game
 - http://localhost:5178/blender/ the version with machines and plush made in Blender (models that are not ready yet fall back to the ones built in code)
-- http://127.0.0.1:5178/admin/ the admin page: change monsters, machines, backdrops and the game version on this computer
+- http://localhost:5178/admin/ the admin page (also at the public address + `admin/`). Anyone can change monsters, machines, backdrops and game settings and add GLB models or backdrop pictures. Saving keeps the changes in that browser only (IndexedDB), and the game in that browser uses them right away. "처음으로" (reset; the admin page is in Korean only) goes back to the original settings; scores and the collection book stay. To publish changes for everyone, download the settings files from the Game tab and commit them. How to prepare your own model: [doc/GLB_만들기.md](doc/GLB_만들기.md) (in Korean).
 
 ## Tests
 ```sh
 node test/sim.mjs            # success rate per machine, plus invariants
 node test/sim.mjs species    # success rate per monster
+node admin/test.mjs          # admin page: merging saved changes, broken saves, file checks
 ```
 
 Notes on code structure and pitfalls are in [CLAUDE.md](CLAUDE.md) (Korean).

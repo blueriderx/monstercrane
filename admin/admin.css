@@ -1,4 +1,4 @@
-@font-face { font-family: "Jua"; src: url("/lib/font/Jua.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Jua"; src: url("../lib/font/Jua.woff2") format("woff2"); font-display: swap; }
 :root {
   --grape: #3a1b4d; --grape-2: #573270; --teal: #17726d; --teal-2: #2f9d97; --mint: #cdeee6; --mint-2: #e6f5f1;
   --lemon: #ffcf26; --lemon-2: #fff3c2; --tomato: #d93c22; --tomato-2: #fde6e1; --paper: #ffffff; --ground: #eef5f3; --line: #c9ddd8; --muted: #5d4a6b;
@@ -39,11 +39,9 @@ p { margin: 0; }
 
 /* ── 본문 3단 ───────────────────────── */
 #panel { display: grid; grid-template-columns: 250px minmax(360px, 1fr) minmax(340px, 42%); min-height: 100vh; outline: none; }
-#panel.wide { grid-template-columns: 1fr; }
 #panel.game { grid-template-columns: minmax(440px, 1fr) minmax(340px, 42%); }
 #listCol { padding: 22px 14px 40px 18px; border-right: 1px solid var(--line); overflow: auto; max-height: 100vh; position: sticky; top: 0; }
 #editCol { background: var(--paper); padding: 26px 30px 60px; overflow: auto; max-height: 100vh; }
-#panel.wide #editCol { max-width: 980px; }
 #stageCol { display: flex; flex-direction: column; padding: 16px; gap: 10px; position: sticky; top: 0; height: 100vh; }
 #stageBar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 #stageHint { font-size: 13px; color: var(--muted); }
@@ -157,6 +155,10 @@ details[open] > summary { margin-bottom: 10px; }
 #toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: var(--grape); color: #fff; padding: 12px 20px; border-radius: 14px; box-shadow: 0 8px 24px rgb(58 27 77 / .3); max-width: min(560px, 92vw); z-index: 10; }
 #toast.bad { background: var(--tomato); }
 dialog { border: 0; border-radius: 18px; padding: 24px; max-width: 440px; color: var(--grape); box-shadow: 0 18px 50px rgb(58 27 77 / .35); }
+#savedNote { font-size: 13px; line-height: 1.45; }
+#savedNote a { color: var(--lemon); }
+#reset { margin-top: 10px; font-size: 14px; padding: 6px 12px; border-radius: 11px; border: 2px solid rgb(255 255 255 / .5); background: transparent; color: #fff; cursor: pointer; }
+#reset:hover { background: var(--grape-2); }
 dialog::backdrop { background: rgb(58 27 77 / .45); }
 dialog h2 { font-size: 21px; margin-bottom: 8px; }
 dialog p { margin-bottom: 18px; }
@@ -185,9 +187,6 @@ dialog p { margin-bottom: 18px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
 /* 관리 서버 없이 열렸을 때 */
-#offline { max-width: 640px; margin: 12vh auto; padding: 28px 32px; background: #fff; border-radius: 18px; box-shadow: 0 0 0 1px var(--line); color: var(--grape); line-height: 1.7; grid-column: 1 / -1; align-self: start; }
-#offline h1 { font-family: Jua, sans-serif; font-weight: 400; margin: 0 0 8px; }
-#offline code { background: var(--ground, #eef5f3); padding: 1px 6px; border-radius: 6px; }
 
 /* 게임 탭 */
 #versionSwitch .lbl { align-self: center; padding: 0 8px 0 6px; font-size: 13px; color: var(--muted, #6b5a75); }

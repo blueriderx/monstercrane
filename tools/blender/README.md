@@ -1,5 +1,7 @@
 # Blender 인형 파이프라인
 
+손으로 만들었거나 받은 모델을 넣는 방법은 [doc/GLB_만들기.md](../../doc/GLB_만들기.md).
+
 Blender 버전 게임(`blender/`)의 인형 GLB 를 만든다. 코드 버전(`js/plush.js`)은 그대로 둔다.
 첫 인형은 꽁범이(`kkongbeom.py`). 나머지 19종은 종 파일만 쓴다. (같은 폴더의 `machine.py` 는 다른 작업이다.)
 

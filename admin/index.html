@@ -3,17 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="admin-token" content="__ADMIN_TOKEN__">
+<meta name="robots" content="noindex">
 <title>몬스터 뽑기 관리</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%233a1b4d'/%3E%3Cpath d='M16 3v8M9 26c-5-6-3-13 7-14 10 1 12 8 7 14M16 12v15' fill='none' stroke='%23ffcf26' stroke-width='3.4' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="admin.css">
-<script>
-// 관리 서버가 아니면(공개 주소 등) 토큰이 채워지지 않는다. 빈 껍데기 대신 켜는 법을 보인다
-if (document.querySelector('meta[name="admin-token"]').content === '__ADMIN' + '_TOKEN__') addEventListener('DOMContentLoaded', () => {
-  document.body.innerHTML = '<main id="offline"><h1>이 컴퓨터에서만 쓰는 화면이에요</h1><p>몬스터·기계·배경을 고치는 관리 화면은 게임 파일이 있는 컴퓨터에서 관리 서버를 켜야 열려요. 공개 주소에서는 쓸 수 없어요.</p><ol><li>터미널에서 프로젝트 폴더로 이동해 <code>node tools/admin/server.mjs</code> 를 실행해요.</li><li>나오는 주소 <code>http://127.0.0.1:5178/admin/</code> 를 브라우저로 열어요.</li><li>고치고 저장한 뒤, 공개 주소에 반영하려면 바뀐 파일을 올려요(자세한 건 <code>tools/admin/README.md</code>).</li></ol></main>';
-});
-</script>
-<script type="importmap">{"imports":{"three":"/lib/three/three.module.js"}}</script>
+<script type="importmap">{"imports":{"three":"../lib/three/three.module.js"}}</script>
 </head>
 <body>
 <header id="rail">
@@ -23,12 +17,13 @@ if (document.querySelector('meta[name="admin-token"]').content === '__ADMIN' + '
     <button role="tab" id="tab-monsters" aria-controls="panel" data-tab="monsters">몬스터</button>
     <button role="tab" id="tab-machines" aria-controls="panel" data-tab="machines">기계</button>
     <button role="tab" id="tab-backdrops" aria-controls="panel" data-tab="backdrops">배경</button>
-    <button role="tab" id="tab-history" aria-controls="panel" data-tab="history">되돌리기</button>
   </nav>
   <div id="savebox">
     <p id="dirty" role="status" aria-live="polite">바뀐 것 없음</p>
     <button id="save" type="button" disabled>저장하기</button>
-    <p id="saveNote">저장하면 이 컴퓨터의 게임 파일이 바뀌어요. 공개 주소에는 올린 뒤에 반영됩니다.</p>
+    <p id="saveNote">이 브라우저에만 저장돼요. 다른 사람과 다른 기기의 게임은 그대로예요.</p>
+    <p id="savedNote" hidden>이 브라우저에 저장했어요. <a href="../" target="_blank" rel="noopener">게임 열기</a></p>
+    <button id="reset" type="button">처음으로</button>
   </div>
 </header>
 
