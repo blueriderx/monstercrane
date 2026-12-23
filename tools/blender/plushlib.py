@@ -113,6 +113,11 @@ def patch_ribbon(shape, at, r):
     if shape == 'wave': return [(x + t * rx, y + (ry if i % 2 else -ry) * 0.8, 0.024 if i % 5 else 0.012) for i, t in enumerate([-1, -0.6, -0.2, 0.2, 0.6, 1])]
     raise ValueError(shape)
 
+def back_stitch(tint):
+    """dolls.js 의 등 솔기 박음질(seam 이 false 가 아닌 종): 뒷면 가운데 (0, 0.36)~(0, -0.52), 몸색 × 0.45."""
+    c = '#' + ''.join(f'{int(int(tint[k:k + 2], 16) * 0.45):02x}' for k in (1, 3, 5))
+    return dict(line=((0, 0.36), (0, -0.52)), color=c, side=-1, panel=None)
+
 def label(at, side=-1):
     """뒷면 천 상표(dolls.js 의 label, 기본 (0.2, -0.42))."""
     return dict(shape='label', at=at, color='#ffffff', side=side, panel=None)
@@ -140,7 +145,11 @@ def regions(S, P, N):
     for kname, p in S['panels'].items():                           # 조각 자체의 천 종류(기본 fur). felt·satin 은 털 없음
         if p.get('kind', 'fur') != 'fur': kind[name == kname] = KINDS.index(p['kind'])
     for ap in S.get('appliques', []):                              # 덧댄 천(부피 없음). side 1 앞면 / -1 뒷면. panel None 이면 모든 조각
-        on = (N[:, 2] * ap.get('side', 1) > 0.15) & ((name == ap['panel']) if ap.get('panel') else True)
+        on = (N[:, 2] * ap.get('side', 1) > 0.15) & ((name == ap['panel']) if ap.get('panel') else True) & (P[:, 1] > ap.get('above', -9))   # above: 발에 가린 아랫부분 자르기
+        if 'line' in ap:                                           # 박음질 한 줄(dolls.js 등 솔기): 0.05 마다 0.03 땀
+            (a0, b0) = np.array(ap['line'], float); ab = b0 - a0; t = np.clip(((P[:, :2] - a0) @ ab) / (ab @ ab), 0, 1)
+            d = np.linalg.norm(P[:, :2] - (a0 + t[:, None] * ab), axis=1); st = on & (d < ap.get('w', 0.0055)) & ((t * np.linalg.norm(ab)) % 0.05 < 0.03)
+            col[st] = lin(ap['color']); kind[st] = KINDS.index('thread'); continue
         if 'a' in ap: d = seg2(P[:, :2], ap['a'], ap['b'], ap['r1'], ap['r2']); q = None
         elif ap.get('shape') in ('bolt', 'swirl', 'wave'): d = ribbon_d(P[:, 0], P[:, 1], patch_ribbon(ap['shape'], ap['at'], ap['r']))[0]; q = None
         else: q, scale, ang = outline_q(P[:, :2], ap); d = (q - 1) * scale
@@ -150,7 +159,7 @@ def regions(S, P, N):
             al = ang * np.mean(ap['r']) * 0.87
             st = on & (np.abs(q - 0.87) * scale < 0.0055) & (al % 0.05 < 0.03); col[st] = lin(ap['stitch']); kind[st] = KINDS.index('thread')
         if ap.get('shape') == 'label':                             # 상표: 흰 천 + 가운데 짙은 실 한 줄
-            ln = on & (np.abs(P[:, 0] - ap['at'][0]) < 0.045) & (np.abs(P[:, 1] - ap['at'][1]) < 0.007); col[ln] = lin('#3a1b4d'); kind[ln] = KINDS.index('thread')
+            ln = on & (np.abs(P[:, 0] - ap['at'][0]) < 0.045) & (np.abs(P[:, 1] - ap['at'][1]) < 0.015); col[ln] = lin('#3a1b4d'); kind[ln] = KINDS.index('thread')
     return name, seam, pucker, col, kind, gap + (1 - pair) * 0.07         # 얕은 봉제선은 덜 오므라든다
 
 # ── 얼굴 자수: 머리 곡면을 감싸는 투영 ────────────────────
@@ -277,7 +286,7 @@ def dolls_face(D, f, skin='#ffffff'):
                 up = -1 if e.get('closed') else 1
                 rib([(x + t * r * 0.95, y + up * ((1 - t * t) * 0.62 - 0.2) * r, 0.007 if t * t == 1 else 0.02) for t in (-1, -0.55, 0, 0.55, 1)], INK, lift=1.2)
             else:
-                D.put(ell(x, y, w * 1.2 + 0.004, h * 1.17 + 0.004), INK, angle=0.2 * sx)        # 흰 천 둘레 한 땀(흰 얼굴에서도 눈이 보이게)
+                D.put(ell(x, y, w * 1.2 + 0.0035, h * 1.17 + 0.0035), '#9aa6b4', angle=0.2 * sx)   # 흰 천 둘레 옅은 한 땀(흰 얼굴에서도 눈이 보이게)
                 D.put(ell(x, y, w * 1.2, h * 1.17), '#1b1a4d' if e.get('glow') else '#ffffff', angle=1.4, lift=0.9)
                 if e.get('wide'):
                     D.put(ell(x, y, w * 0.72, h * 0.72), e['iris'], angle=1.45, lift=1.05)
@@ -469,7 +478,8 @@ def node(nt, kind, **kw):
 def high_material(D):
     """하이폴리 재질: 조각 색(Col) 위에 자수 그림(정점 속성 duv 로 감싼 투영), 자수 높이는 범프.
     굽기용 발광 노드 'bake_aux' = (봉제선, 거칠기, 0)."""
-    dc = to_image('decal_color', np.dstack([D.col, D.cov])); da = to_image('decal_aux', np.dstack([D.h, D.thread, np.zeros_like(D.h)]), True)
+    col = fill_missed(D.col, D.cov > 0.02, 8)                       # 그림 밖 바탕(흰색)이 경계에서 번지지 않게 가장자리 색을 바깥으로 민다
+    dc = to_image('decal_color', np.dstack([col, D.cov])); da = to_image('decal_aux', np.dstack([D.h, D.thread, np.zeros_like(D.h)]), True)
     m = bpy.data.materials.get('plush_high') or bpy.data.materials.new('plush_high'); nt = m.node_tree; L = nt.links.new
     for n in list(nt.nodes):
         if n.type not in ('BSDF_PRINCIPLED', 'OUTPUT_MATERIAL'): nt.nodes.remove(n)
@@ -563,9 +573,10 @@ def hard_part(S, i, h, level, tag):
     V, F, crease = hard_shape(kind, length, r, twist, h.get('bend', 0.0), h.get('sides', 6), h.get('points', 5), h.get('inner', 0.45), h.get('span', 0.75))
     V = np.array(V); P = a + V[:, :1] * w + V[:, 1:2] * v + V[:, 2:3] * u
     o = mesh_obj(f'{tag}{i}', blender(P), F)
+    bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(o.data); bm.free()   # 별(축 바꿈)·초승달 등은 감김이 뒤집혀 AO 가 안쪽을 보고 검게 구워졌다
     cr = o.data.attributes.new('crease_edge', 'FLOAT', 'EDGE')
     for e in o.data.edges: p, q = sorted(e.vertices); cr.data[e.index].value = crease(p, q)
-    apply(o, 'SUBSURF', levels=level, render_levels=level)
+    if level: apply(o, 'SUBSURF', levels=level, render_levels=level)   # 0 이면 나누지 않는다(적용할 것이 없어 Blender 가 거부한다)
     Q = code(verts_np(o)); t = np.clip(((Q - a) @ u) / max(length, 1e-6), 0, 1)[:, None] if kind in ('crystal', 'horn', 'leaf', 'candy') else np.full((len(Q), 1), 0.6)
     set_attr(o, 'Col', rgba(lin(h.get('deep', h['color'])) * (1 - t) * 0.55 + lin(h['color']) * (0.45 + 0.55 * t)), 'COLOR')
     set_attr(o, 'face', np.zeros(len(Q))); set_attr(o, 'duv', np.zeros((len(Q), 3)), 'FLOAT_VECTOR')
@@ -614,7 +625,7 @@ def stage_detail(S):
     log('high', len(hi.data.vertices), 'verts')
     for i, h in enumerate(S.get('hard', [])):
         h = dict(h, at=(np.array(h['at'][0]) * s + [0, off, 0], h['at'][1], h['at'][2] * s, h['at'][3] * s, h['at'][4]))
-        hard_part(S, i, h, 3, 'hard_hi').data.materials.append(m); hard_part(S, i, h, 1, 'hard_lo')
+        hard_part(S, i, h, 3, 'hard_hi').data.materials.append(m); hard_part(S, i, h, h.get('lo_level', 1), 'hard_lo')   # lo_level 0: 장식이 많은 종(삼각형 예산)
     save(S)
 
 # ── 3. bake: 로우폴리 두 단계 → 텍스처 → GLB ─────────────
@@ -668,15 +679,21 @@ def build_low(S, name, tris, shell, high, hard_lo, classify):
     keep = np.clip((Pd[:, 2] - 0.2) / 0.15, 0, 1) * (Pd[:, 1] > -0.15)
     c = curvature(low); c = np.clip(c / np.percentile(c, 90), 0, 1)
     vgroup(low, 'decim', 1 - S.get('curve_keep', 0.75) * np.maximum(c, 0.8 * keep))   # 무게가 낮을수록 덜 줄어든다
-    budget = tris - sum(len(o.data.polygons) * 2 for o in hard_lo)
-    apply(low, 'DECIMATE', decimate_type='COLLAPSE', ratio=budget * S.get('decimate_share', 0.8) / (len(low.data.polygons) * 2), vertex_group='decim', vertex_group_factor=1, use_collapse_triangulate=True)
-    for _ in range(2):                                              # 털/털 없음 경계를 지나는 삼각형만 잘게
-        bm = bmesh.new(); bm.from_mesh(low.data); bm.verts.ensure_lookup_table()
-        cls = classify(code(np.array([v.co[:] for v in bm.verts])), code(np.array([v.normal[:] for v in bm.verts]))) > 0
-        edges = [e for e in bm.edges if cls[e.verts[0].index] != cls[e.verts[1].index]]
-        edges = list({e for e2 in edges for f in e2.link_faces for e in f.edges})
-        bmesh.ops.subdivide_edges(bm, edges=edges, cuts=1, use_grid_fill=False); bmesh.ops.triangulate(bm, faces=bm.faces)
-        bm.to_mesh(low.data); bm.free()
+    budget = tris - sum(len(o.data.polygons) * 2 for o in hard_lo); share = S.get('decimate_share', 0.8); base = low.data.copy()
+    for attempt in range(3):                                        # 경계를 잘게 나눈 뒤 예산을 넘으면 더 줄여 다시(털 없는 조각이 많은 종)
+        if attempt: old = low.data; low.data = base.copy(); bpy.data.meshes.remove(old)
+        apply(low, 'DECIMATE', decimate_type='COLLAPSE', ratio=min(1.0, budget * share / (len(low.data.polygons) * 2)), vertex_group='decim', vertex_group_factor=1, use_collapse_triangulate=True)
+        for _ in range(2):                                          # 털/털 없음 경계를 지나는 삼각형만 잘게
+            bm = bmesh.new(); bm.from_mesh(low.data); bm.verts.ensure_lookup_table()
+            cls = classify(code(np.array([v.co[:] for v in bm.verts])), code(np.array([v.normal[:] for v in bm.verts]))) > 0
+            edges = [e for e in bm.edges if cls[e.verts[0].index] != cls[e.verts[1].index]]
+            edges = list({e for e2 in edges for f in e2.link_faces for e in f.edges})
+            bmesh.ops.subdivide_edges(bm, edges=edges, cuts=1, use_grid_fill=False); bmesh.ops.triangulate(bm, faces=bm.faces)
+            bm.to_mesh(low.data); bm.free()
+        got = len(low.data.polygons)
+        if got <= budget * 1.01: break
+        share *= budget / got * 0.98; log('over budget', got, '>', budget, '→ share', round(share, 3))
+    bpy.data.meshes.remove(base)
     apply(low, 'SHRINKWRAP', target=high, wrap_method='NEAREST_SURFACEPOINT')
     for p in low.data.polygons: p.use_smooth = True
     tag = bpy.data.materials.get('tag_hard') or bpy.data.materials.new('tag_hard')   # join 뒤 장식 면을 찾는 표시
@@ -734,11 +751,28 @@ def bake_textures(S, low, high, hard_hi, size, tag, out_size=None):
         out[key] = np.array(img.pixels[:], np.float32).reshape(size, size, 4)
         if os.environ.get('PLUSH_DEBUG'): img.filepath_raw = os.path.join(os.environ['PLUSH_DEBUG'], f'{key}{tag}.png'); img.file_format = 'PNG'; img.save()   # 원본 굽기 결과 점검용
         bpy.data.images.remove(img); log('baked', key + tag)
+    # 광선이 골 건너편 조각에 맞은 곳 찾기: 맞은 점(하이폴리 위치)과 굽는 점(로우폴리 위치)이 멀면 '못 닿음'으로 본다
+    def pos_emit(nt):
+        g = node(nt, 'ShaderNodeNewGeometry'); add = node(nt, 'ShaderNodeVectorMath', operation='ADD'); add.inputs[1].default_value = (8, 8, 8)
+        em = node(nt, 'ShaderNodeEmission'); nt.links.new(g.outputs['Position'], add.inputs[0]); nt.links.new(add.outputs[0], em.inputs['Color']); return em
+    hem = pos_emit(hm.node_tree); hm.node_tree.links.new(hem.outputs[0], out_node.inputs['Surface'])
+    tout = tmp.node_tree.nodes['Material Output']; tem = pos_emit(tmp.node_tree)
+    for key, s2a in (('hitpos', True), ('lowpos', False)):
+        img = bake_image(f'bake_{key}{tag}', size, True); tnode.image = img; tmp.node_tree.nodes.active = tnode; sc.cycles.samples = 1
+        sc.render.bake.use_selected_to_active = s2a
+        if not s2a: tmp.node_tree.links.new(tem.outputs[0], tout.inputs['Surface'])
+        select_only(low)
+        if s2a: [o.select_set(True) for o in [high] + hard_hi]
+        bpy.context.view_layer.objects.active = low; bpy.ops.object.bake(type='EMIT')
+        out[key] = np.array(img.pixels[:], np.float32).reshape(size, size, 4); bpy.data.images.remove(img)
+    sc.render.bake.use_selected_to_active = True
+    for n in [x for x in hm.node_tree.nodes if x.type in ('NEW_GEOMETRY', 'VECT_MATH') or (x.type == 'EMISSION' and x.name != 'bake_aux')]: hm.node_tree.nodes.remove(n)
+    far_hit = np.linalg.norm(out.pop('hitpos')[..., :3] - out.pop('lowpos')[..., :3], axis=2) > S.get('hit_dist', 0.025)   # Blender 단위. 보통은 0.01 안
     hm.node_tree.links.new(bsdf.outputs[0], out_node.inputs['Surface'])
     for o in hidden: o.hide_render = False
     for k in ('visible_diffuse', 'visible_glossy', 'visible_transmission', 'visible_volume_scatter', 'visible_shadow'): setattr(low, k, True)
-    hit = out['aux'][..., 2] > 0.5                                 # 귀 뿌리처럼 로우폴리가 하이폴리에서 멀어진 곳은 광선이 빗나가 검게 남는다
-    log('missed texels', int((~hit & (out['aux'][..., 3] > 0)).sum()))
+    hit = (out['aux'][..., 2] > 0.5) & ~far_hit                    # 귀 뿌리처럼 로우폴리가 하이폴리에서 멀어진 곳은 광선이 빗나가 검게 남는다
+    log('missed texels', int((~hit & (out['aux'][..., 3] > 0)).sum()), 'of which far hits', int(far_hit.sum()))
     for k in out: out[k] = fill_missed(out[k], hit)
     f = S.get('ao_floor', 0.42); ao = out['ao'][..., :1]
     for _ in range(2):                                             # 좁은 골의 AO 가 털끝에서 회색 긁힘처럼 보여 살짝 퍼뜨린다(섬 여백 6px 안)
@@ -807,7 +841,22 @@ def export_material(blend_name, gltf_name, tc, tn, to):
     m['gltf_name'] = gltf_name; m.use_backface_culling = True        # glTF doubleSided=false: 뒷면을 그리지 않는다
     return m
 
+LIMIT_KB = {'': 400, '_near': 700}                                 # build.py check 와 같은 한도(1000 바이트 단위로 맞춰 ls 로 봐도 넘지 않게)
+
 def export(S, low, path):
+    """GLB 를 쓰고, 한도를 넘으면 WebP 품질을 8씩 낮춰(최저 50) 다시 쓴다. 기하가 커서 넘으면 tris 를 줄여야 한다."""
+    limit = LIMIT_KB['_near' if path.endswith('_near.glb') else ''] * 1000 - 4000; q = S.get('webp', 86); shrink = 0
+    while True:
+        export_once(S, low, path, q)
+        if os.path.getsize(path) <= limit: break
+        if q > 58: q = max(58, q - 8); log('over size → webp', q); continue
+        if shrink == 3: log('still over size: lower tris'); break
+        shrink += 1; q = S.get('webp', 86) - 8                     # 품질만으로 안 되면 텍스처를 7/8 로 줄이고 다시
+        for n in low.data.materials[0].node_tree.nodes:
+            if n.type == 'TEX_IMAGE' and n.image: n.image.scale(int(n.image.size[0] * 7 / 8), int(n.image.size[1] * 7 / 8))
+        log('over size → textures', low.data.materials[0].node_tree.nodes[0].name, 'x7/8, webp', q)
+
+def export_once(S, low, path, quality):
     os.makedirs(os.path.dirname(path), exist_ok=True); select_only(low)
     names = {m: m.name for m in low.data.materials}
     for m in low.data.materials: m.name = '__tmp_' + m.name       # glTF 재질 이름을 fur/bare 로(LOD 마다 같은 이름)
@@ -816,7 +865,7 @@ def export(S, low, path):
         if clash and clash != m: clash.name = clash.name + '_keep'
         m.name = m['gltf_name']
     try:
-        bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True, export_image_format='WEBP', export_image_quality=S.get('webp', 86),
+        bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True, export_image_format='WEBP', export_image_quality=quality,
                                   export_texcoords=True, export_normals=True, export_tangents=False, export_attributes=True, export_vertex_color='NONE',
                                   export_yup=True, export_apply=True, export_animations=False, export_extras=False)
     finally:
@@ -884,7 +933,7 @@ def stage_preview(S, which='high', out=None):
                 m = bpy.data.materials.new('clay'); ca = node(m.node_tree, 'ShaderNodeVertexColor', layer_name='Col')
                 m.node_tree.links.new(ca.outputs[0], m.node_tree.nodes['Principled BSDF'].inputs['Base Color']); o.data.materials.append(m)
     vis = np.concatenate([np.array([o.matrix_world @ v.co for v in o.data.vertices]) for o in sc.objects if o.type == 'MESH' and not o.hide_render])
-    lo, hi_ = vis.min(0), vis.max(0); fit = max(2.2, 1.12 * max(hi_[2] - lo[2], hi_[0] - lo[0], hi_[1] - lo[1])); zc = max(1.2, (lo[2] + hi_[2]) / 2)   # 키 큰 종도 잘리지 않게
+    lo, hi_ = vis.min(0), vis.max(0); fit = max(2.2, 1.12 * max(hi_[2] - lo[2], hi_[0] - lo[0], hi_[1] - lo[1])); zc = (lo[2] + hi_[2]) / 2 + 10 * math.tan(math.radians(6.8))   # 키 큰 종도 잘리지 않게(카메라가 10 떨어져 6.8° 내려다본다)
     views = [('front', 0, fit, zc, 6.8), ('side', 90, fit, zc, 6.8), ('back', 180, fit, zc, 6.8), ('face', 0, 1.0, 0.3, 1), ('face_side', 60, 1.0, 0.3, 1)]
     for k, yaw, scale, z, tilt in views:
         a = math.radians(yaw); cam.data.ortho_scale = scale

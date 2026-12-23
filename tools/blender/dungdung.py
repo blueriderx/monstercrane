@@ -28,7 +28,7 @@ def studs():
     out = []
     for i in range(10):
         a = i / 10 * 2 * math.pi; c = (math.sin(a) * 0.6, -0.08 + math.cos(a) * 0.6, 0)
-        out.append(L.pebble(c, (0.075, 0.075, 0.075), GOLD, deep='#e0a020', tilt=(math.sin(a), math.cos(a), 0), kind='satin'))
+        out.append(dict(L.pebble(c, (0.075, 0.075, 0.075), GOLD, deep='#e0a020', tilt=(math.sin(a), math.cos(a), 0), kind='satin'), lo_level=0))
     return out
 
 SPEC = dict(
@@ -39,7 +39,7 @@ SPEC = dict(
     # 뒷면 소용돌이 둘(빨강·파랑, 서로 뒤집힘) + 상표
     appliques=[dict(panel='skinB', shape='swirl', at=(0.0, -0.08), r=(0.24, 0.24), color=RED, side=-1),
                dict(panel='skinB', shape='swirl', at=(0.0, -0.08), r=(-0.24, -0.24), color='#2a5fb4', side=-1),
-               L.label((0.2, -0.42))],
+               L.label((0.2, -0.42)), L.back_stitch('#1f7f74')],
     # 북채 뿔: 나무색 새틴 막대(코드 버전 원뿔 자리)
     hard=[dict(shape='candy', kind='satin', color=WOOD, deep='#7a4626', at=((sx * 0.26, 0.4, 0), (sx * 0.24, 0.44, 0), 0.566, 0.075, 0), inner=0.065 / 0.075) for sx in (1, -1)]
        + studs(),

@@ -45,7 +45,7 @@ FOOT = [(-0.1, -0.68, -0.5, 0.07), (-0.02, -0.6, -0.16, 0.22), (0, -0.56, 0.12, 
 MOON_SPAN = 4.1 / (2 * math.pi); MOON_MID = -2.3 + 2.05
 
 def star(c, size, turn):
-    return dict(shape='star', kind='satin', color=GOLD, deep=GOLD_DEEP, at=(c, (0, 0, -1), size, 0.018, turn), points=5, inner=0.45)
+    return dict(shape='star', kind='satin', color=GOLD, deep=GOLD_DEEP, at=(c, (0, 0, -1), size, 0.032, turn), points=5, inner=0.5)   # 얇으면(0.018) 로우폴리에서 검은 구멍처럼 구워졌다
 
 SPEC = dict(
     id='choseungpaeng',
@@ -64,7 +64,7 @@ SPEC = dict(
           dict(shape='ball', kind='satin', color=GOLD, deep=GOLD_DEEP, at=((0.3, 0.84, 0.1), (0.3, 1, 0), 0.26, 0.13, 0), inner=1.0),
           dict(shape='ball', kind='satin', color=GOLD, deep=GOLD_DEEP, at=((-0.3, 0.84, 0.1), (-0.3, 1, 0), 0.26, 0.13, 0), inner=1.0),
           # 껍데기 뒷면의 작은 별(장식, 충돌체 없음)
-          star((0.08, 0.14, -0.53), 0.07, 0.2), star((0.32, -0.12, -0.53), 0.05, -0.3), star((0.12, -0.2, -0.53), 0.04, 0.5)],
+          star((0.08, 0.14, -0.545), 0.075, 0.2), star((0.32, -0.12, -0.545), 0.058, -0.3), star((0.12, -0.2, -0.54), 0.05, 0.5)],
     face_panels=['head'],
     face_decal=face,
     tris=15000, tris_near=22000,

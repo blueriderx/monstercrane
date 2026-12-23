@@ -23,14 +23,14 @@ def spikes():
 def candy(a, b, color):
     d = [q - p for p, q in zip(a, b)]; Ld = math.sqrt(sum(v * v for v in d))
     deep = '#' + ''.join(f'{int(int(color[k:k + 2], 16) * 0.82):02x}' for k in (1, 3, 5))
-    return dict(shape='candy', kind='satin', color=color, deep=deep, at=(a, d, Ld + 0.07, 0.16, 0.0), inner=0.07 / 0.16)
+    return dict(shape='candy', kind='satin', color=color, deep=deep, at=(a, d, Ld + 0.07, 0.16, 0.0), inner=0.07 / 0.16, lo_level=0)   # 돌기 20개: 로우폴리는 나누지 않는다
 
 def face():
     D = L.Decal(cz=0.0, radius=0.44); L.dolls_face(D, FACE, skin=SKIN); return D
 
 SPEC = dict(
     id='tokbyeol',
-    height=(-0.781, 0.755),            # 코드 버전 바운딩 박스 y
+    height=(-0.77, 0.49),              # 천 조각(panels)의 y 범위. 돌기·꼬리(장식)는 빼고 잰다
     panels={
         'head':  dict(color=SKIN, prims=[('E', (0, 0.05, 0), (0.48, 0.45, 0.44))]),
         'body':  dict(color=SKIN, prims=[('E', (0, -0.42, 0), (0.34, 0.29, 0.31))]),

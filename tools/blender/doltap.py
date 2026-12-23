@@ -16,13 +16,13 @@ def face():
 
 SPEC = dict(
     id='doltap',
-    height=(-0.853, 1.159),            # 코드 버전 바운딩 박스 y
+    height=(-0.85, 0.86),              # 천 조각(panels)의 y 범위. 새싹(장식)은 빼고 잰다
     panels={
         # 돌 넷: 맞닿는 곳이 깊은 봉제선, 위 돌 무게로 아래 돌 윗면이 살짝 눌린다(주름 pucker)
         'base':  dict(color=BASE, kind='felt', prims=[('E', (0, -0.47, 0), (0.62, 0.31, 0.5))]),          # 두꺼운 펠트, 털 없음
-        'mid':   dict(color=CREAM, prims=[('E', (0, 0.02, 0), (0.5, 0.31, 0.42)), ('E', (0, -0.17, 0), (0.52, 0.1, 0.44))]),                       # 얼굴 돌: 밍키
-        'clay':  dict(color=CLAY, kind='felt', prims=[('E', (0.03, 0.46, 0), (0.34, 0.2, 0.3)), ('E', (0.03, 0.31, 0), (0.36, 0.07, 0.32))]),
-        'cap':   dict(color=TOP, kind='satin', prims=[('E', (-0.02, 0.73, 0), (0.2, 0.13, 0.18)), ('E', (-0.02, 0.63, 0), (0.215, 0.05, 0.19))]),        # 꼭대기 조약돌: 반들반들
+        'mid':   dict(color=CREAM, prims=[('E', (0, 0.02, 0), (0.5, 0.31, 0.42)), ('E', (0, -0.12, 0), (0.505, 0.17, 0.425))]),                       # 얼굴 돌: 밍키
+        'clay':  dict(color=CLAY, kind='felt', prims=[('E', (0.03, 0.46, 0), (0.34, 0.2, 0.3)), ('E', (0.03, 0.37, 0), (0.345, 0.12, 0.305))]),
+        'cap':   dict(color=TOP, kind='satin', prims=[('E', (-0.02, 0.73, 0), (0.2, 0.13, 0.18)), ('E', (-0.02, 0.67, 0), (0.205, 0.08, 0.185))]),        # 꼭대기 조약돌: 반들반들
         'armL':  dict(color=ARM, seam=0.8, prims=[('E', (0.58, -0.12, 0.12), (0.17, 0.14, 0.16))]),
         'armR':  dict(color=ARM, seam=0.8, prims=[('E', (-0.58, -0.12, 0.12), (0.17, 0.14, 0.16))]),
         'footL': dict(color=FOOT, kind='felt', prims=[('E', (0.29, -0.74, 0.18), (0.2, 0.11, 0.23))]),
@@ -36,14 +36,14 @@ SPEC = dict(
                dict(panel='base', at=(-0.12, -0.6), r=(0.045, 0.03), color='#737c8f'),
                dict(panel='clay', at=(-0.12, 0.49), r=(0.05, 0.03), color='#cf8060'),
                dict(panel='clay', at=(0.16, 0.45), r=(0.065, 0.04), color='#cf8060'),
-               L.label((0.2, -0.42))],
+               L.label((0.2, -0.42)), L.back_stitch('#7b7f8c')],
     # 새싹: 줄기(뿔 모양) + 잎 둘. 잎은 코드 버전 원뿔(충돌체) 자리·길이
-    hard=[dict(shape='horn', kind='felt', color='#4d9444', at=((-0.02, 0.8, 0), (0.22, 1, 0), 0.2, 0.034, 0), bend=0.06),
-          dict(shape='leaf', kind='felt', color=LEAF, deep='#5fa13c', at=((0.02, 0.97, 0), (0.22, 0.11, 0), 0.26, 0.08, 0), bend=0.05),
-          dict(shape='leaf', kind='felt', color=LEAF, deep='#5fa13c', at=((0.02, 0.97, 0), (-0.19, 0.09, 0), 0.22, 0.07, 0), bend=0.05)],
+    hard=[dict(shape='horn', kind='felt', color='#4d9444', at=((-0.02, 0.8, 0), (0.22, 1, 0), 0.2, 0.042, 0), bend=0.06),
+          dict(shape='leaf', kind='felt', color=LEAF, deep='#5fa13c', at=((0.02, 0.97, 0), (0.22, 0.11, 0), 0.31, 0.105, 0), bend=0.05),
+          dict(shape='leaf', kind='felt', color=LEAF, deep='#5fa13c', at=((0.02, 0.97, 0), (-0.19, 0.09, 0), 0.27, 0.095, 0), bend=0.05)],
     face_panels=['mid'],
     face_decal=face,
-    tris=15000, tris_near=22000,
+    tris=13800, tris_near=21000,       # 털 없는 조각이 많아 경계 정점이 늘어 용량이 크다
     webp=75,
 )
 

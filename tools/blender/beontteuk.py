@@ -41,13 +41,13 @@ SPEC = dict(
     panels=panels,
     back_seam=['head', 'body'],
     # 배: 흰 천 + 분홍 홈질, 그 위에 남색 번개. 뒷면 상표
-    appliques=[dict(panel='body', at=(0, -0.46), r=(0.22, 0.21), color=BELLY, stitch=PINK),
+    appliques=[dict(panel='body', at=(0, -0.46), r=(0.22, 0.21), color=BELLY, stitch=PINK, above=-0.6),   # 발 사이로 땀이 새지 않게
                dict(panel='body', shape='bolt', at=(0, -0.46), r=(0.12, 0.15), color=NAVY),
-               L.label((0.2, -0.42))],
+               L.label((0.2, -0.42)), L.back_stitch('#d8407f')],
     hard=[],
     face_panels=['head'],
     face_decal=face,
-    tris=15000, tris_near=22000,
+    tris=14300, tris_near=21500,
     webp=75,
 )
 

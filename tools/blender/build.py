@@ -27,8 +27,8 @@ def check(id):
         prims = j['meshes'][0]['primitives']; mats = sorted(j['materials'][p['material']]['name'] for p in prims)
         tris = sum(j['accessors'][p['indices']]['count'] // 3 for p in prims)
         quant = 'KHR_mesh_quantization' in j.get('extensionsRequired', [])
-        bad = [m for m, ok in ((f'재질 {mats}', mats == ['fur']), ('양자화 없음', quant), (f'{len(b) // 1024}KB', len(b) <= kb * 1024), (f'{tris} 삼각형', tris <= limit)) if not ok]
-        out.append(f"{id + suffix}: {tris} 삼각형, {len(b) // 1024}KB" + (f"  넘침: {', '.join(bad)}" if bad else ''))
+        bad = [m for m, ok in ((f'재질 {mats}', mats == ['fur']), ('양자화 없음', quant), (f'{len(b) // 1000}KB', len(b) <= kb * 1000), (f'{tris} 삼각형', tris <= limit)) if not ok]
+        out.append(f"{id + suffix}: {tris} 삼각형, {len(b) // 1000}KB" + (f"  넘침: {', '.join(bad)}" if bad else ''))
         if bad: raise RuntimeError('; '.join(out))
     return '; '.join(out)
 

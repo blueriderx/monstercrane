@@ -3,7 +3,7 @@
   B=/Applications/Blender.app/Contents/MacOS/Blender
   $B -b --factory-startup --python tools/blender/byeolrok.py -- shape|detail|bake
   $B -b --factory-startup --python tools/blender/byeolrok.py -- preview high|low|near <출력폴더>
-표정: 새침(살짝 내려온 연한 윗눈꺼풀, 긴 속눈썹 둘, 작은 미소). 희귀: 금빛 새틴 별 뿔 둘과 이마의 금실 별 자수.
+표정: 새침(큰 눈에 또렷한 반짝임, 바깥 속눈썹 셋, 올라간 입꼬리. 눈꺼풀 없음). 희귀: 금빛 새틴 별 뿔 둘과 이마의 금실 별 자수.
 """
 import math, os, sys
 import numpy as np
@@ -19,17 +19,37 @@ def star_d(D, cx, cy, R, inner=0.48, points=5, turn=0.0):
     k = 2 * math.pi / points; f = np.abs((a % k) - k / 2) / (k / 2)          # 꼭짓점 1, 사이 0
     return (r - R * (inner + (1 - inner) * f ** 1.6)) * 0.8
 
+def star_eye(D, cx, cy, w, h, tilt, sx):
+    """코드 버전 비율의 큰 눈: 갈색 외곽선은 눈 너비의 약 7%, 위쪽만 속눈썹 선으로 조금 두껍게, 짙은 큰 눈동자(0.62×0.68).
+    D.eye 는 홍채가 0.82 라 눈이 커지면 테가 두꺼운 띠(너구리 무늬)로 보였다."""
+    IR = L.iris('#d9822b')
+    D.put(D.ell(cx, cy, w, h, tilt), INK, angle=0.2 * sx)
+    for i, hx in enumerate(IR[1:]):                              # 홍채: 아래로 밝게. 가장 짙은 색(IR[0])을 바깥에 두면 그것이 띠로 보였다
+        r = 1 - 0.42 * i
+        D.put(D.ell(cx, cy - 0.004 - 0.03 * (1 - r), w * 0.93 * (0.74 + 0.26 * r), h * 0.93 * r, tilt), hx, angle=1.45 + 0.1 * sx, lift=1.05)
+    D.put(D.ell(cx, cy - 0.006, w * 0.62, h * 0.68, tilt), '#141629', angle=1.5, lift=1.1)
+    arc = [(cx + w * math.cos(a), cy + h * math.sin(a)) for a in np.linspace(0.35, math.pi - 0.35, 13)]   # 위쪽 속눈썹 선
+    d, _ = D.path(arc, [0.006 + 0.006 * math.sin(math.pi * t) for t in np.linspace(0, 1, 13)]); D.put(d, INK, angle=0.2 * sx)
+    for k in range(3):                                           # 바깥 속눈썹 셋
+        a = 0.55 - 0.32 * k; x0, y0 = cx + sx * w * math.cos(a), cy + h * math.sin(a)
+        d, _ = D.path([(x0, y0), (x0 + sx * 0.03 * math.cos(a + 0.25), y0 + 0.03 * math.sin(a + 0.25))], [0.0048, 0.0022]); D.put(d, INK, angle=1.2 * sx)
+
 def face():
     D = L.Decal(cz=0.16, radius=0.4)
     D.col[:] = L.lin(FAWN)                      # 그림 바탕을 얼굴 천 색으로: 흰 바탕이 경계에서 번져 눈꺼풀 둘레에 밝은 테가 보였다
-    D.put(star_d(D, 0, 0.44, 0.085), GOLD, angle=0.6, lift=1.1)           # 이마 금실 별(코드 버전 patch)
+    D.put(star_d(D, 0, 0.47, 0.11), GOLD, angle=0.6, lift=1.1)            # 이마 금실 별(코드 버전 patch 보다 조금 크게)
     for sx in (1, -1):
-        D.eye(sx * 0.21, 0.2, w=0.108, h=0.135, tilt=sx * 0.06,   # 코드 버전 tilt 0.25 는 눈물방울처럼 처져 슬퍼 보였다
-               sx=sx, iris=L.iris('#d9822b'), ink=INK, lash=2,
-              lid=0.17, lid_angle=0.0, skin=FAWN, lid_ink='#c89a62')   # 눈꺼풀 선이 진하면 눈썹처럼 무거워 엄해 보였다
-        D.put(D.ell(sx * 0.3, 0.06, 0.045, 0.028), '#f4a58f', emb=False)
+        # 코드 버전처럼 큰 눈(지름 약 1.3배), 눈꺼풀 없음. 새침함은 바깥 속눈썹 셋과 올라간 입꼬리로
+        cx, cy, w, h = sx * 0.22, 0.23, 0.14, 0.175
+        star_eye(D, cx, cy, w, h, sx * 0.06, sx)
+        D.put(D.ell(cx + sx * w * 0.3, cy + h * 0.3, w * 0.3, h * 0.23, 0.3 * sx), '#ffffff', angle=0.4, lift=1.35)   # 또렷한 큰 반짝임
+        D.put(D.ell(cx - sx * w * 0.32, cy - h * 0.42, w * 0.13, h * 0.11), '#ffffff', angle=0.4, lift=1.3)
+        D.put(star_d(D, cx - sx * w * 0.05, cy + h * 0.02, 0.022, inner=0.4, points=4), '#fff6d0', angle=0.4, lift=1.3)   # 눈 속 작은 별빛
+        D.put(D.ell(sx * 0.33, 0.02, 0.045, 0.028), '#f4a58f', emb=False)   # 볼: 큰 눈 아래로 비켜
     D.nose(0, 0.1, w=0.04, h=0.026, color=HOOF)
     D.mouth('smile', 0, 0.065, w=0.018, color=INK)
+    for sx in (1, -1):                                                         # 살짝 올라간 입꼬리
+        d, al = D.path([(sx * 0.028, 0.037), (sx * 0.038, 0.047)], 0.0038); D.put(d, INK, along=al, lift=0.9)
     return D
 
 def leg(x, z, top=-0.34, knee=-0.58, base=-0.78):

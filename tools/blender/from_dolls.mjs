@@ -59,7 +59,7 @@ const out = tpl
   .replace("id='new_id'", `id='${id}'`)
   .replace(/back_seam=\[[^\]]*\],/, `back_seam=[${head ? `'${head}'` : ''}],`)
   .replace(/face_panels=\[[^\]]*\],[^\n]*/, `face_panels=[${facePanels}],   # 얼굴 조각(어림). 주둥이 조각이 따로 있으면 더한다`)
-  .replace(/height=\([^)]*\),[^\n]*/, `height=(${n(lo)}, ${n(hi)}),          # 부품에서 어림한 값: test/model.html 의 코드 버전 바운딩 박스 y 로 고친다`)
+  .replace(/height=\([^)]*\),[^\n]*/, `height=(${n(lo)}, ${n(hi)}),          # 천 조각의 y 범위(장식 hard 는 빼고)`)
   .replace(/    panels=\{[\s\S]*?\n    \},\n/, `    panels={\n${panels.join('\n')}\n    },\n`)
   .replace(/    hard=\[[\s\S]*?\n    \],\n/, `    hard=[\n${hard.join('\n')}\n    ],\n`)
   .replace(/    D = L\.Decal\(\)[^\n]*\n[\s\S]*?    return D\n/, `    D = L.Decal()   # cz·radius: 머리 중심 z·반지름에 맞춘다\n${face.join('\n')}\n    return D\n`);
