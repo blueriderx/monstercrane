@@ -43,4 +43,4 @@ Notes on code structure and pitfalls are in [CLAUDE.md](CLAUDE.md) (Korean).
 
 The game code is under [0BSD](LICENSE): use, change, sell or redistribute it for any purpose, with no credit required. The libraries, font and sound effects above keep their own licenses.
 
-The monsters, machines, backdrops and music were made for this game. The 0BSD license covers the code only, not the monster characters (names, designs, descriptions) or the 3D model files in `models/`.
+The monsters, machines, backdrops and music were made for this game and are released under [CC0 1.0](LICENSE-ASSETS): the character names, designs and descriptions, the 3D models in `models/`, the pictures and the music are free for any use, including commercial, with no credit required.
