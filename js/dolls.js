@@ -69,6 +69,15 @@ const morningGlory = (sx, k, deg) => {
     ball('#fff6d8', on(0, 0, 0.045), [0.13 * k, 0.035, 0.13 * k], { rot, solo: 1, soft: 1, felt: 1, hard: 1 }),
     ...ring((f) => ball('#f6f1ff', on(0.17 * k, f, 0.09), [0.1 * k, 0.02, 0.024], { rot: euler(al, g, -f), solo: 1, soft: 1, felt: 1, hard: 1 }))];
 };
+/** 짜르르 꼬리 꺾이는 점 [x, y, z, 굵기]. 꺾이는 곳마다 앞뒤 0.05 를 조금 굵은 분홍 천으로 감싼다.
+ *  같은 체인 마디로 나누면 굽은 곳에서 청록이 이겨 분홍이 톱니로 조각난다. */
+const SPRING = [[0.12, -0.46, -0.56, 0.16], [0.52, -0.3, -0.62, 0.15], [0.22, -0.08, -0.64, 0.13], [0.56, 0.14, -0.64, 0.11], [0.3, 0.34, -0.64, 0.09], [0.56, 0.54, -0.64, 0.07], [0.42, 0.7, -0.62, 0.05]];
+const springBands = SPRING.slice(1, -1).flatMap((p, i) => {
+  const near = (q) => { const d = q.map((v, j) => v - p[j]), n = Math.hypot(d[0], d[1], d[2]); return p.slice(0, 3).map((v, j) => v + (d[j] / n) * 0.05); };
+  const r = p[3] + 0.042, o = { flat: 0.75, felt: 1, hard: 1, soft: 1, solo: 1 };
+  return [cone('#ff6f9f', near(SPRING[i]), p.slice(0, 3), r * 0.97, r, o), cone('#ff6f9f', p.slice(0, 3), near(SPRING[i + 2]), r, r * 0.97, o)];
+});
+
 export const SPECIES = [
   { // 불씨 뿔 아기 염소
     id: 'tteukkeum', tint: '#d9502f', ink: '#b83a1c', ...PLAIN,
@@ -112,15 +121,20 @@ export const SPECIES = [
     face: { eyes: { tall: 1, x: 0.24, y: 0.16, r: 0.12, iris: '#5aa846', shape: [0.95, 1], pupil: [0.55, 0.6], cut: 0.29, tilt: -0.2 }, nose: { y: 0.07, r: 0.062, tall: 1.3, color: '#5a3f2e' }, mouth: { type: 'smile', y: -0.1, w: 0.06 } },
   },
   { // 번개 꼬리 도마뱀붙이: 낮고 긴 몸, 넓적한 머리, 여러 번 꺾인 납작한 꼬리
-    id: 'jjareureu', tint: '#2a9d92', ink: '#1d746c', ...PLAIN,
+    id: 'jjareureu', heft: 0.85, tint: '#2a9d92', ink: '#1d746c', ...PLAIN,
     parts: sewn([
       standing('#2fa79b', '#1d6b6e', { chest: [0, -0.47, 0.12], hip: [0.1, -0.5, -0.4], rc: 0.22, rh: 0.21, leg: 0.09, wide: 0.22 }),
       cone('#2fa79b', [0, -0.42, 0.14], [0, -0.1, 0.24], 0.21, 0.22),
       ball('#fff3d6', [0, -0.36, 0.3], [0.16, 0.17, 0.1]),
       ball('#2fa79b', [0, 0.02, 0.26], [0.46, 0.31, 0.36]),
-      chain(['#2fa79b', '#2fa79b', '#2fa79b', '#ffd23f', '#2fa79b', '#ffd23f'], [[0.1, -0.46, -0.56, 0.13], [0.5, -0.3, -0.62, 0.16], [0.08, -0.04, -0.64, 0.16], [0.56, 0.2, -0.64, 0.15], [0.14, 0.44, -0.64, 0.13], [0.6, 0.66, -0.64, 0.1], [0.4, 0.86, -0.62, 0.03]], { flat: 0.3, felt: 1, hard: 1, k: 0.03, loose: 3 }),
+      cone('#2fa79b', [0, -0.02, 0.06], [0.04, -0.36, -0.2], 0.2, 0.21), // 뒷목: 머리에서 등으로 이어진다
+      // 용수철 꼬리: 밑동이 굵고 끝으로 가늘다. 꺾이는 곳마다 짧은 분홍 마디
+      chain(['#2fa79b'], SPRING, { flat: 0.75, k: 0.03, loose: 2, felt: 1, hard: 1 }), // 털 없는 펠트라 분홍 띠가 또렷하다
+      springBands,
+      ...[[0, 1], [1, 0], [0, -1], [-1, 0]].map(([x, y]) => cone('#ffd23f', [0.42, 0.78, -0.62], [0.42 + x * 0.1, 0.78 + y * 0.1, -0.62], 0.045, 0.01, { soft: 1, felt: 1, hard: 1, solo: 1 })),
     ]),
     face: { eyes: { tall: 1, x: 0.22, y: 0.06, r: 0.12, iris: '#ff6f9f', shape: [1, 1.05], pupil: [0.55, 0.62], lash: 1 }, mouth: { type: 'open', y: -0.11, w: 0.09, fang: 1 } },
+    patches: [{ color: '#ffd23f', at: [0, 0.22], r: [0.03, 0.07], shape: 'diamond' }, { color: '#ffd23f', at: [0, 0.22], r: [0.07, 0.03], shape: 'diamond' }],
   },
   { // 꼬리 끝과 등에 얼음이 맺힌 눈표범 새끼
     id: 'kkongbeom', heft: 1.4, tint: '#a9b6df', ink: '#4f5fae', ...PLAIN,
@@ -467,4 +481,4 @@ export function colliders({ parts, colliders: given }) {
 }
 
 /** Blender 모델이 아직 없는 기본 몬스터. 없는 파일을 찾지 않게 적어 둔다. 파일과 어긋나면 node test/sim.mjs rules가 알린다. */
-export const NO_MODEL = new Set(['kkubeok', 'jjareureu', 'ppuuri', 'pusil']);
+export const NO_MODEL = new Set([]);

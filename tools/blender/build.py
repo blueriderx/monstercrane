@@ -50,7 +50,7 @@ def main(args):
             for st in STAGES[STAGES.index(start):]:
                 r = subprocess.run([BLENDER, '-b', '--factory-startup', '--python', os.path.join(HERE, id + '.py'), '--', st], cwd=ROOT, stdout=f, stderr=subprocess.STDOUT)
                 f.flush(); text = open(log).read()
-                if r.returncode or 'Traceback' in text: rec['stage'] = st; break      # Blender 는 파이썬 오류에도 0 으로 끝날 수 있다
+                if r.returncode or 'Traceback' in text or 'SyntaxError' in text: rec['stage'] = st; break      # Blender 는 파이썬 오류에도 0 으로 끝날 수 있다
             else:
                 try: rec.update(ok=True, glb=check(id))
                 except Exception as e: rec.update(stage='check', error=str(e))
