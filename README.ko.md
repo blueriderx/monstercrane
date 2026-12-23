@@ -41,4 +41,6 @@ node test/sim.mjs species    # 몬스터별 성공률
 | [Jua](https://fonts.google.com/specimen/Jua) 글꼴 | SIL OFL 1.1, `lib/font/OFL.txt` |
 | [Kenney](https://www.kenney.nl) 효과음 | CC0 1.0, `assets/sfx/CREDITS.md` |
 
-몬스터, 기계, 배경, 배경음악은 이 게임을 위해 새로 만들었다. 게임 코드에는 아직 별도 라이선스를 정하지 않았다.
+게임 코드는 [0BSD](LICENSE)다. 출처를 밝히지 않아도 어떤 목적으로든 쓰고, 고치고, 팔고, 다시 배포할 수 있다. 위 표의 라이브러리·글꼴·효과음은 각자의 라이선스를 따른다.
+
+몬스터, 기계, 배경, 배경음악은 이 게임을 위해 새로 만들었다. 0BSD는 코드에만 적용되고, 몬스터 캐릭터(이름·디자인·설명)와 `models/`의 3D 모델 파일은 포함하지 않는다.

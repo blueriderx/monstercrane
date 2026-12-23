@@ -41,4 +41,6 @@ Notes on code structure and pitfalls are in [CLAUDE.md](CLAUDE.md) (Korean).
 | [Jua](https://fonts.google.com/specimen/Jua) font | SIL OFL 1.1, `lib/font/OFL.txt` |
 | [Kenney](https://www.kenney.nl) sound effects | CC0 1.0, `assets/sfx/CREDITS.md` |
 
-The monsters, machines, backdrops and music were made for this game. No license has been chosen for the game code yet.
+The game code is under [0BSD](LICENSE): use, change, sell or redistribute it for any purpose, with no credit required. The libraries, font and sound effects above keep their own licenses.
+
+The monsters, machines, backdrops and music were made for this game. The 0BSD license covers the code only, not the monster characters (names, designs, descriptions) or the 3D model files in `models/`.
