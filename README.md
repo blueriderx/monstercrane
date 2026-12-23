@@ -51,4 +51,6 @@ This game was built with [Claude Code](https://claude.com/claude-code), Anthropi
 
 The game code is under [0BSD](LICENSE): use, change, sell or redistribute it for any purpose, with no credit required. The libraries, font and sound effects above keep their own licenses.
 
-The monsters, machines, backdrops and music were made for this game and are released under [CC0 1.0](LICENSE-ASSETS): the character names, designs and descriptions, the 3D models in `models/`, the pictures and the music are free for any use, including commercial, with no credit required.
+The monsters, machines, backdrops and music were made for this game. The backdrops and music are under [CC0 1.0](LICENSE-ASSETS).
+
+**Not free to reuse:** the monster characters (names, designs, descriptions) and the 3D models in `models/`. All rights reserved. The 0BSD license does not cover the characters even where their shapes are written in code or data (`js/dolls.js`, `tools/blender/`, `data/monsters.json`), so replace them with your own if you publish something based on this code.
