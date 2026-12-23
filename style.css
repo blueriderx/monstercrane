@@ -21,18 +21,12 @@ button:focus-visible, #joy:focus-visible { outline: 4px solid var(--grape); outl
 #ui {
   position: fixed; top: 0; left: 0; width: 100%; height: 100vh; height: 100dvh; pointer-events: none; display: grid; gap: 14px;
   padding: calc(18px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left));
-  grid-template: "state box tools" auto "score box inset" auto "timer box inset" auto ". box ." 1fr ". box drop" auto "keys box drop" auto / 232px minmax(0, 1fr) 232px;
+  grid-template: "timer box tools" auto "score box inset" auto ". box inset" auto ". box ." 1fr ". box drop" auto "keys box drop" auto / 232px minmax(0, 1fr) 232px;
 }
 #ui button, #joy { pointer-events: auto; }
 #bar, #pad { display: contents; }
 
-#state { grid-area: state; display: flex; align-items: center; gap: 12px; background: var(--paper); border-radius: 12px; padding: 4px 14px 4px 4px; box-shadow: 0 3px 2px rgb(38 40 60 / .3); rotate: -.6deg; min-width: 0; align-self: start; }
-#state div { min-width: 0; }
-#machineBtn { white-space: pre-line; flex: none; min-width: 64px; min-height: 56px; padding: 4px 8px; background: var(--lemon); border-radius: 9px; font: 400 15px/1.15 var(--display); }
-#machineBtn[hidden] + div { padding: 6px 0 6px 12px; }
-#machineName { font: 400 20px/1.2 var(--display); }
-#left { font-size: 14px; white-space: nowrap; }
-#status { font-size: 14px; line-height: 1.3; }
+#tools #machineBtn { white-space: pre-line; flex: none; padding: 0 8px; background: var(--lemon); font: 400 13px/1.1 var(--display); }
 
 /* 끈 달린 가격표 */
 #score { grid-area: score; justify-self: start; font: 400 19px/1 var(--display); background: var(--tomato); color: #fff; padding: 12px 18px 12px 38px; rotate: -2.2deg; position: relative; clip-path: polygon(16px 0, 100% 0, 100% 100%, 16px 100%, 0 70%, 0 30%); }
@@ -46,11 +40,11 @@ button:focus-visible, #joy:focus-visible { outline: 4px solid var(--grape); outl
 .icon svg { width: 25px; fill: currentColor; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .icon path.on { fill: none; }
 .icon path.off { display: none; stroke: var(--tomato); stroke-width: 3; }
-.icon[aria-pressed="false"] path.off { display: block; }
-.icon[aria-pressed="false"] path.on { display: none; }
+.icon.mute path.off { display: block; }
+.icon.mute path.on { display: none; }
 
 /* 위에서 보기: 가운데는 비어 있고 캔버스가 비쳐 보인다 */
-#inset { grid-area: inset; justify-self: end; width: 208px; height: 173px; padding: 0; position: relative; border: 6px solid var(--paper); border-bottom-width: 34px; border-radius: 7px; box-shadow: 0 4px 3px rgb(38 40 60 / .3); }
+#inset { grid-area: inset; justify-self: end; width: 232px; height: 200px; padding: 0; touch-action: none; cursor: grab; position: relative; border: 6px solid var(--paper); border-bottom-width: 34px; border-radius: 7px; box-shadow: 0 4px 3px rgb(38 40 60 / .3); }
 #insetLabel { position: absolute; inset: auto 0 -34px; height: 34px; display: grid; place-items: center; font: 400 16px/1 var(--display); }
 #box { grid-area: box; margin: -14px 0; }
 
@@ -62,10 +56,11 @@ button:focus-visible, #joy:focus-visible { outline: 4px solid var(--grape); outl
 #drop[aria-disabled="true"]::before { background: #a4564a; }
 
 /* 남은 시간: 누르는 것이 아니라 읽는 것. 단추와 달리 그림자 없는 어두운 전광판. 집게가 움직이는 동안은 흐리게 */
-#timer { grid-area: timer; justify-self: start; align-self: start; width: 172px; display: grid; grid-template-columns: 1fr auto auto; align-items: baseline; gap: 0 2px; padding: 6px 12px 8px; background: var(--grape); color: var(--mint); border-radius: 5px; font: 400 16px/1.1 var(--display); transition: opacity .2s, background-color .2s; }
-#time { font-size: 36px; line-height: 1; color: var(--lemon); font-variant-numeric: tabular-nums; }
-#timer i { grid-column: 1 / -1; height: 6px; margin-top: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--lemon) calc(var(--left, 1) * 100%), rgb(255 255 255 / .16) 0); }
-#timer.off { opacity: .4; }
+#timer { grid-area: timer; justify-self: start; align-self: start; width: 140px; display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 0 2px; padding: 9px 12px 11px; background: var(--grape); color: var(--mint); border-radius: 5px; font: 400 17px/1.1 var(--display); transition: opacity .2s; }
+#timer > span:first-child, #timer i { grid-column: 1 / -1; }
+#time { justify-self: end; font-size: 56px; line-height: .9; color: var(--lemon); font-variant-numeric: tabular-nums; }
+#timer i { height: 7px; margin-top: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--lemon) calc(var(--left, 1) * 100%), rgb(255 255 255 / .16) 0); }
+#timer.off { opacity: .4; } #timer.off [data-t="seconds"] { visibility: hidden; }
 #timer.hurry #time { color: #fff; scale: 1.15; transform-origin: 50% 80%; }
 #timer.hurry i { background: linear-gradient(90deg, #fff calc(var(--left, 1) * 100%), rgb(255 255 255 / .25) 0); }
 @media (prefers-reduced-motion: no-preference) { #timer.hurry #time { animation: beat 1s infinite; } }
@@ -85,33 +80,32 @@ kbd { font: 700 15px/1 inherit; font-family: inherit; text-align: center; backgr
 @media (pointer: fine) { .touch { display: none; } }
 
 /* 터치 가로(태블릿 포함) */
-@media (pointer: coarse) and (orientation: landscape) { #ui { grid-template: "state box tools" auto "score box inset" auto "timer box inset" auto ". box ." 1fr "joy box drop" auto / 232px minmax(0, 1fr) 232px; } }
+@media (pointer: coarse) and (orientation: landscape) { #ui { grid-template: "timer box tools" auto "score box inset" auto ". box inset" auto ". box ." 1fr "joy box drop" auto / 232px minmax(0, 1fr) 232px; } }
 
 /* 세로 휴대폰: 폭을 기계가 다 쓰고, 작은 창과 시점은 아래 조작 줄로 */
 @media (orientation: portrait) {
-  #ui { gap: 8px; padding: calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left)); grid-template: "state state score" auto "tools tools tools" auto "box box box" minmax(0, 1fr) "joy inset drop" auto / auto minmax(0, 1fr) auto; }
+  #ui { gap: 8px; padding: calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left)); grid-template: "timer score score" auto "timer tools tools" auto "box box box" minmax(0, 1fr) "joy inset drop" auto / auto minmax(0, 1fr) auto; }
   #box { margin: 0 -4px; }
   #tools { gap: 7px; }
   #dexBtn { padding: 0 11px; margin-right: auto; }
-  #score { align-self: center; }
+  #score { align-self: center; justify-self: end; }
   #inset { width: 120px; height: 116px; border-width: 4px; border-bottom-width: 24px; justify-self: center; align-self: end; }
   #insetLabel { inset: auto 0 -24px; height: 24px; font-size: 13px; }
   #joy { display: block; align-self: end; }
   #drop { width: 116px; }
   #drop > span { font-size: 26px; }
-  /* 도감과 소리 단추 사이 빈 곳. 오른쪽 아이콘 셋(44px)과 간격만큼 비켜 선다 */
-  #timer { grid-area: tools; justify-self: end; align-self: center; width: auto; margin-right: calc(3 * 44px + 3 * 7px); padding: 3px 7px 5px; font-size: 11px; }
-  #time { font-size: 24px; }
-  #timer i { height: 4px; margin-top: 2px; }
+  #timer { width: 108px; align-self: center; padding: 7px 9px 9px; font-size: 13px; } #time { font-size: 44px; } #timer i { height: 5px; margin-top: 4px; }
   #keys { display: none; }
 }
-@media (orientation: portrait) and (max-width: 374px) { #joy { width: 114px; } #drop { width: 108px; } #tools { gap: 5px; } #timer { margin-right: calc(3 * 44px + 3 * 5px); padding-inline: 5px; font-size: 10px; } #dexBtn { padding: 0 8px; font-size: 15px; } #scoreNum { font-size: 24px; } #score { padding-left: 34px; padding-right: 12px; } #left { display: none; } #inset { width: 88px; height: 82px; } }
+@media (orientation: portrait) and (max-width: 374px) { #joy { width: 114px; } #drop { width: 108px; } #tools { gap: 5px; } #timer { width: 102px; } #time { font-size: 40px; } #scoreNum { font-size: 24px; } #score { padding-left: 34px; padding-right: 12px; } #inset { width: 88px; height: 82px; } }
+/* 기계 아랫부분이 조작 위로 보일 만큼 길면 작은 창을 키워 기계 문 앞에 올린다 */
+@media (max-aspect-ratio: 1/2) { #inset { grid-area: box; width: 146px; height: 132px; } }
 /* 넓은 세로: 위 한 줄, 나머지는 기계 양옆 빈 벽에 */
 @media (orientation: portrait) and (min-width: 600px) {
   #ui { grid-template: "bar bar bar" auto ". box inset" auto ". box ." minmax(0, 1fr) "joy box drop" auto / 15% minmax(0, 1fr) 15%; padding-inline: 10px; }
   #bar { grid-area: bar; display: flex; align-items: center; gap: 10px; z-index: 1; }
-  #timer { flex: none; width: 150px; align-self: center; margin-right: 0; padding: 5px 10px 7px; font-size: 14px; } #time { font-size: 30px; } #timer i { height: 5px; margin-top: 4px; }
-  #state { flex: 1; }
+  #timer { flex: none; width: 108px; align-self: center; padding: 7px 9px 9px; font-size: 13px; } #time { font-size: 44px; } #timer i { height: 5px; margin-top: 4px; }
+  #tools { margin-left: auto; }
   #box { margin: 0 -2px -12px; }
   #joy, #drop { width: 19vw; max-width: 146px; z-index: 1; } #drop { justify-self: end; } /* 기계와 같은 비율로 줄어 나오는 곳을 가리지 않는다 */
   #drop > span { font-size: 31px; }
@@ -127,21 +121,18 @@ kbd { font: 700 15px/1 inherit; font-family: inherit; text-align: center; backgr
 
 /* 낮은 가로: 기계가 높이를 다 쓰고 나머지는 양 끝 두 줄 */
 @media (orientation: landscape) and (max-height: 559px) {
-  #ui { gap: 7px; padding: calc(7px + env(safe-area-inset-top)) calc(9px + env(safe-area-inset-right)) calc(9px + env(safe-area-inset-bottom)) calc(9px + env(safe-area-inset-left)); grid-template: "state box tools" auto "score box tools" auto "timer box inset" auto ". box ." minmax(0, 1fr) "joy box drop" auto / 178px minmax(0, 1fr) 178px; }
+  #ui { gap: 7px; padding: calc(7px + env(safe-area-inset-top)) calc(9px + env(safe-area-inset-right)) calc(9px + env(safe-area-inset-bottom)) calc(9px + env(safe-area-inset-left)); grid-template: "timer box tools" auto "score box tools" auto ". box inset" auto ". box ." minmax(0, 1fr) "joy box drop" auto / 178px minmax(0, 1fr) 178px; }
   #box { margin: -7px -5px -9px; }
-  #state { gap: 8px; padding: 0 8px 0 0; min-height: 44px; rotate: none; }
-  #machineBtn { min-height: 44px; min-width: 52px; font-size: 13px; }
-  #machineName { font-size: 16px; } #left { font-size: 12px; } #status { font-size: 12px; line-height: 1.2; }
   #score { padding: 7px 12px 7px 32px; font-size: 14px; } #scoreNum { font-size: 20px; }
-  #tools { flex-wrap: wrap; gap: 6px; align-content: start; justify-self: end; width: 140px; } #dexBtn { flex: 1 0 84px; font-size: 15px; } #tools .icon { flex: 1 0 40px; } #helpBtn { order: -1; flex: 0 0 44px !important; }
+  #tools { flex-wrap: wrap; gap: 6px; align-content: start; justify-self: end; width: 140px; } #dexBtn { flex: 1 0 100%; font-size: 15px; } #tools .icon { flex: 1 0 40px; order: -1; }
   #inset { width: 118px; height: 100px; border-width: 4px; border-bottom-width: 22px; }
   #insetLabel { inset: auto 0 -22px; height: 22px; font-size: 13px; }
   #joy { display: block; width: 114px; align-self: end; } #drop { width: 110px; } #drop > span { font-size: 25px; }
-  #timer { width: 118px; align-self: center; padding: 4px 9px 6px; font-size: 13px; } #time { font-size: 28px; } #timer i { height: 5px; margin-top: 3px; }
+  #timer { width: 100px; padding: 7px 9px 9px; font-size: 13px; } #time { font-size: 40px; } #timer i { height: 5px; margin-top: 4px; }
   #keys { display: none; }
   #toast { font-size: 18px; padding: 9px 16px; }
 }
-@media (orientation: landscape) and (max-height: 559px) and (max-width: 740px) { #left { display: none; } #ui { grid-template-columns: 128px minmax(0, 1fr) 128px; } #tools { width: 128px; } #dexBtn { flex-basis: 74px; padding: 0 6px; } #joy, #drop { width: 104px; } #timer { padding: 3px 8px 4px; } #time { font-size: 24px; } #state { gap: 6px; padding-right: 5px; } #machineBtn { min-width: 46px; padding: 2px 4px; } #machineName { font-size: 14px; } #status { font-size: 11.5px; } }
+@media (orientation: landscape) and (max-height: 559px) and (max-width: 740px) { #ui { grid-template-columns: 128px minmax(0, 1fr) 128px; } #tools { width: 128px; } #dexBtn { padding: 0 6px; } #joy, #drop { width: 104px; } #timer { width: 90px; padding: 6px 8px 8px; font-size: 12px; } #time { font-size: 34px; } }
 
 /* ── 종이 창 ── */
 dialog { border: 0; color: inherit; margin: auto; padding: 26px 28px 24px; width: min(94vw, 460px); max-height: calc(100dvh - 24px); overflow: auto; overscroll-behavior: contain; background: #fff; border-radius: 6px; box-shadow: 0 10px 0 -4px rgb(38 40 60 / .22); }

@@ -29,15 +29,12 @@ function toast(v) { text($('toast'), v); $('toast').classList.add('on'); clearTi
 
 const met = () => MONSTERS.filter((k) => save.found[k.id]).length;
 function refreshHud() {
-  text($('machineName'), machine.name);
   $('machineBtn').hidden = !game.choose;
   text($('scoreNum'), save.score.toLocaleString(lang));
   text($('dexCount'), `${met()}/${MONSTERS.length}`);
-  for (const [id, key] of [['musicBtn', 'music'], ['sfxBtn', 'sfx']]) {
-    $(id).setAttribute('aria-pressed', save[key]);
-    $(id).setAttribute('aria-label', T[key]);
-    $(id).title = T.toggle(T[key], save[key]);
-  }
+  $('soundBtn').classList.toggle('mute', !save.sfx);
+  $('soundBtn').setAttribute('aria-label', save.sfx ? T.soundOff : T.soundOn);
+  $('soundBtn').title = $('soundBtn').getAttribute('aria-label');
   text($('insetLabel'), stage.view.top ? T.frontView : T.topView);
 }
 
@@ -207,10 +204,10 @@ $('dexBtn').addEventListener('click', openDex);
 $('helpBtn').addEventListener('click', () => openDialog($('help')));
 $('machineBtn').addEventListener('click', () => { if (['ready', 'filling'].includes(sim.state)) openMachines(); else toast(T.busy); });
 
-for (const [id, key, set] of [['musicBtn', 'music', audio.setMusic], ['sfxBtn', 'sfx', audio.setSfx]]) {
-  set(save[key]);
-  $(id).addEventListener('click', () => { save[key] = !save[key]; set(save[key]); keep(); refreshHud(); });
-}
+// 소리 단추 하나가 음악과 효과음을 같이 켜고 끈다. 저장값은 두 칸 그대로, 옛 저장에서 다르면 하나라도 켜져 있으면 켠다
+const sound = (v) => { save.music = save.sfx = v; audio.setMusic(v); audio.setSfx(v); };
+sound(save.music || save.sfx);
+$('soundBtn').addEventListener('click', () => { sound(!save.sfx); keep(); refreshHud(); });
 
 // ── 조작 ─────────────────────────────────────────────
 const keys = new Set(), stick = { x: 0, y: 0 }; // 화면 기준: 오른쪽 +x, 위 +y
@@ -260,7 +257,6 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.
 canvas.addEventListener('wheel', (e) => { e.preventDefault(); stage.view.goalZoom = clampZoom(stage.view.goalZoom - e.deltaY * 0.002); refreshHud(); }, { passive: false });
 
 const swap = () => { const v = stage.view; v.top = !v.top; refreshHud(); };
-$('inset').addEventListener('click', swap);
 const turn = (d) => { const v = stage.view; if (!v.top) v.goalYaw = Math.max(-1.25, Math.min(1.25, v.goalYaw + d)); };
 // 배경을 두 번 누르면 처음 방향·크기로. 캔버스는 touch-action: none이라 브라우저의 두 번 눌러 확대와 겹치지 않는다
 let tap = null, press = null;
@@ -321,13 +317,56 @@ function handle(e) {
 }
 
 const rectOf = (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; };
+// 작은 창은 끌어서 옮긴다. 옮긴 자리(창 가운데)는 화면에 대한 비율로 기억한다
+const INSET_KEY = 'monstercrane.inset';
+let insetAt = null, insetDrag = null;
+if (!preview) try { const at = JSON.parse(localStorage.getItem(INSET_KEY)); if (at?.length === 2 && at.every(Number.isFinite)) insetAt = at; } catch { /* 기본 자리에 둔다 */ }
+/** 창의 자리를 정하고 그림 그릴 사각형을 돌려준다. 그림은 캔버스에 그려져 다른 칸 밑으로 들어가므로 겹치지 않게 밀어낸다. */
+function placeInset() {
+  const el = $('inset'); el.style.translate = '';
+  const r = rectOf(el), home = { x: r.x, y: r.y };
+  if (insetAt) {
+    r.x = insetAt[0] * innerWidth - r.width / 2; r.y = insetAt[1] * innerHeight - r.height / 2;
+    const inside = () => { r.x = Math.max(4, Math.min(innerWidth - r.width - 4, r.x)); r.y = Math.max(4, Math.min(innerHeight - r.height - 4, r.y)); };
+    const others = ['score', 'timer', 'tools', 'joy', 'drop', 'keys'].map((id) => rectOf($(id))).filter((o) => o.width);
+    inside();
+    for (let turn = 0; turn < 4; turn++) for (const o of others) {
+      const push = [[o.x - 6 - r.width - r.x, 0], [o.x + o.width + 6 - r.x, 0], [0, o.y - 6 - r.height - r.y], [0, o.y + o.height + 6 - r.y]]; // 왼쪽, 오른쪽, 위, 아래로
+      if (push[0][0] >= 0 || push[1][0] <= 0 || push[2][1] >= 0 || push[3][1] <= 0) continue;
+      const [dx, dy] = push.filter(([x, y]) => r.x + x >= 0 && r.x + x + r.width <= innerWidth && r.y + y >= 0 && r.y + y + r.height <= innerHeight).sort((a, b) => Math.abs(a[0] + a[1]) - Math.abs(b[0] + b[1]))[0] ?? [0, 0];
+      r.x += dx; r.y += dy;
+    }
+    el.style.translate = `${r.x - home.x}px ${r.y - home.y}px`;
+  }
+  const css = getComputedStyle(el), side = parseFloat(css.borderLeftWidth), bottom = parseFloat(css.borderBottomWidth);
+  return { x: r.x + side, y: r.y + side, width: r.width - side * 2, height: r.height - side - bottom };
+}
+$('inset').addEventListener('pointerdown', (e) => {
+  if (e.button || insetDrag?.on) return;
+  const r = rectOf($('inset')); $('inset').setPointerCapture(e.pointerId);
+  insetDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, cx: r.x + r.width / 2, cy: r.y + r.height / 2, on: true, moved: false };
+});
+$('inset').addEventListener('pointermove', (e) => {
+  if (!insetDrag?.on || insetDrag.id !== e.pointerId) return;
+  const dx = e.clientX - insetDrag.x, dy = e.clientY - insetDrag.y;
+  if (!insetDrag.moved && Math.hypot(dx, dy) < 8) return; // 손가락의 작은 떨림은 누르기로 친다
+  insetDrag.moved = true;
+  insetAt = [(insetDrag.cx + dx) / innerWidth, (insetDrag.cy + dy) / innerHeight];
+  if (stage.layout) stage.layout.inset = placeInset();
+});
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) $('inset').addEventListener(type, (e) => {
+  if (!insetDrag?.on || insetDrag.id !== e.pointerId) return;
+  insetDrag.on = false;
+  if (insetDrag.moved && !preview) try { localStorage.setItem(INSET_KEY, JSON.stringify(insetAt)); } catch { /* 이번에만 옮긴다 */ }
+});
+$('inset').addEventListener('click', (e) => { if (!(e.detail && insetDrag?.moved)) swap(); }); // detail 0은 키보드
+
 let then = 0, sized = '', nextDress = 0;
 function layout() {
   const key = `${innerWidth}x${innerHeight}`;
   if (key !== sized) { sized = key; stage.layout = null; }
   if (!stage.layout) {
-    const frame = $('inset').getBoundingClientRect(), css = getComputedStyle($('inset')), side = parseFloat(css.borderLeftWidth), bottom = parseFloat(css.borderBottomWidth);
-    stage.layout = { inset: { x: frame.x + side, y: frame.y + side, width: frame.width - side * 2, height: frame.height - side - bottom } };
+    stage.layout = { inset: placeInset() };
     stage.resize(rectOf($('box')));
   }
 }
@@ -354,7 +393,6 @@ function tick(now) {
   if (!loading && stage.shell && (sim.state === 'filling' || (sim.state === 'ready' && !sim.timing))) stage.setMachine(machine);
   else if (arrived.length && now > nextDress) { stage.changeDoll(arrived.shift()); nextDress = now + 120; }
   const { state, timeLeft, timing } = sim, sec = Math.ceil(timeLeft);
-  text($('left'), T.left(sim.dolls.length));
   text($('time'), state === 'ready' ? sec : '–');
   $('ui').style.setProperty('--left', state === 'ready' ? (timeLeft / machine.turnSeconds).toFixed(3) : 0);
   $('drop').setAttribute('aria-disabled', state !== 'ready');
@@ -409,7 +447,7 @@ try {
   ui.hidden = false;
   booting();
   const watch = new ResizeObserver(() => { stage.layout = null; }); // 글이 들어와 윗줄 높이가 바뀌면 작은 창 자리도 다시 잰다
-  for (const id of ['state', 'score', 'tools']) watch.observe($(id));
+  for (const id of ['timer', 'score', 'tools']) watch.observe($(id));
   if (!save.seenHelp) openDialog($('help'));
   requestAnimationFrame(tick);
 } catch (e) {
