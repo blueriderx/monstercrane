@@ -46,7 +46,11 @@ node admin/test.mjs          # 관리 화면: 저장한 변경 합치기, 깨진
 - **확인**: 만드는 에이전트와 검수하는 에이전트를 나눠, 실제 브라우저에서 해 보고 집기 시뮬레이션을 수백 번 돌려 성공률을 맞췄다.
 
 ## 후원
-[Buy me a coffee](https://buymeacoffee.com/blueriderxm)
+| 카카오페이 | 토스 |
+|---|---|
+| <img src="doc/support-kakao.jpg" width="180" alt="카카오페이 후원 QR 코드"> | <img src="doc/support-toss.jpg" width="180" alt="토스 후원 QR 코드"> |
+
+휴대폰에서는 [카카오페이 링크](https://qr.kakaopay.com/2810060111426499510029069c402730)를 누르세요.
 
 ## 출처와 라이선스
 | 대상 | 라이선스 |
