@@ -45,6 +45,9 @@ This game was built with [Claude Code](https://claude.com/claude-code), Anthropi
 - **Music**: synthesized in code. The sound effects are Kenney's.
 - **Checking**: separate agents built and reviewed the game, playing it in a real browser and running hundreds of simulated grabs to tune the success rate
 
+## Support
+[Buy me a coffee](https://buymeacoffee.com/blueriderxm)
+
 ## Credits and licenses
 | What | License |
 |---|---|
